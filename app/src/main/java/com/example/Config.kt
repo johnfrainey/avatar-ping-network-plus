@@ -1,0 +1,32 @@
+package com.example
+
+/**
+ * Single centralized configuration for Avatar Ping VPN.
+ *
+ * The app owner controls remote subscription sources by hosting a JSON document at [SOURCES_URL]
+ * matching:
+ * ```json
+ * {
+ *   "version": 1,
+ *   "sources": [
+ *     { "name": "Main", "url": "https://example.com/sub.txt", "enabled": true }
+ *   ]
+ * }
+ * ```
+ * Only HTTPS URLs are accepted. Leave [SOURCES_URL] empty or pointing to a placeholder URL to run
+ * strictly with cached and user-added local sources without crashing.
+ */
+object Config {
+    const val SOURCES_URL: String = "https://example.com/avatar-ping/sources.json"
+
+    const val NETWORK_CONNECT_TIMEOUT_SECONDS: Long = 10L
+    const val NETWORK_READ_TIMEOUT_SECONDS: Long = 15L
+    const val NETWORK_MAX_RESPONSE_BYTES: Long = 4L * 1024L * 1024L
+
+    const val TCP_PING_TIMEOUT_MS: Int = 2500
+    const val TCP_PING_MAX_CONCURRENCY: Int = 12
+    const val TCP_PING_UNREACHABLE_MS: Int = -1
+
+    const val APP_VERSION_NAME: String = "1.0.0"
+    const val SUPPORTED_SCHEMA_VERSION: Int = 1
+}
