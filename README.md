@@ -1,128 +1,50 @@
 # Avatar Ping VPN
 
-A native Android V2Ray/Xray subscription client built with Kotlin, Jetpack Compose (Material 3), Room, DataStore, and OkHttp.
+An Android subscription client for managing VLESS, VMess, Trojan and Shadowsocks servers. Built with Kotlin, Jetpack Compose, Room, DataStore and OkHttp. The interface supports Persian and English.
 
-- **UI Language:** Persian (RTL) default, English (LTR) secondary
-- **Theme:** Dark obsidian telemetry theme
-- **Privacy:** No ads, no analytics, no config or traffic logging, HTTPS-only network calls
+## Features
 
----
+- Import HTTPS subscriptions in plain text or Base64 format.
+- Manage local sources and optionally synchronize a remote source manifest.
+- Measure server TCP connection latency and organize servers by location.
+- Connect through Xray-core and a hev-socks5-tunnel TUN bridge when the native libraries are included in the APK.
 
-## 1. Remote Subscription Management
+## Build
 
-All remote sources are controlled from a single constant in `app/src/main/java/com/example/Config.kt`:
+The project uses JDK 17, the Gradle wrapper and Android SDK 37.0. A normal Android Studio build without the native libraries can run the interface and subscription tools, but cannot establish a VPN connection.
 
-```kotlin
-const val SOURCES_URL: String = "https://example.com/avatar-ping/sources.json"
+The **Android build** GitHub Actions workflow builds the native libraries, runs unit tests and produces a debug APK as a workflow artifact. Run it from the Actions tab or push a change to `main` or a `fix/` branch.
+
+To build a VPN-enabled APK locally on Linux or macOS, install Go 1.24.6, Android SDK 37.0 and NDK 27.2.12479018. Set `ANDROID_HOME` and `ANDROID_NDK_HOME` to their installation directories, then run
+
+```bash
+bash scripts/build-xray-aar.sh
+bash scripts/build-hevtun.sh
+bash scripts/verify-native-libs.sh
+bash gradlew testDebugUnitTest assembleDebug
 ```
 
-Host a static HTTPS JSON document matching this schema (for example on GitHub Pages, Cloudflare R2/Workers, or any HTTPS server):
+The generated APK is in `app/build/outputs/apk/debug/`. Native libraries are generated locally and are excluded from Git. On Windows, use a Linux environment with the Android toolchain or the GitHub Actions workflow for the native build.
+
+Release signing is optional. Provide the existing signing key through `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD` and optionally `KEY_ALIAS` before running `assembleRelease`. Without a key, the release APK is unsigned. Keep the key and passwords private. An update to an installed APK must use the same application ID and signing key.
+
+## Remote sources
+
+Set `Config.SOURCES_URL` in `app/src/main/java/com/example/Config.kt` to an HTTPS manifest URL. Leave it empty to use only sources added in the app. A manifest has this format
 
 ```json
 {
   "version": 1,
   "sources": [
-    { "name": "Main", "url": "https://example.com/sub.txt", "enabled": true },
-    { "name": "Backup", "url": "https://example.com/backup.txt", "enabled": false }
+    { "name": "Main", "url": "https://example.com/subscription.txt", "enabled": true }
   ]
 }
 ```
 
-### Sync behavior
-- **On launch** (when *Auto-update on launch* is enabled) and when pressing **Update**, the app fetches `SOURCES_URL`.
-- **Full sync for remote sources:** remote sources removed from the JSON or marked `"enabled": false` are removed/disabled and their configs disappear from the server list.
-- **Offline cache:** if fetching `SOURCES_URL` or a subscription fails, the last successful cache is retained and an error banner is displayed.
-- **Local sources are protected:** users can add, toggle, refresh, and delete their own HTTPS links under **Sources**. Remote sync never deletes or modifies local sources.
-- Leaving `SOURCES_URL` empty or unreachable never crashes the app.
+Remote sources are synchronized from the manifest. Local sources remain under the user's control. Failed or unrecognized subscription responses retain the previous cached servers. HTTPS redirects to HTTP are disabled.
 
----
+## Privacy and troubleshooting
 
-## 2. Supported Subscription Formats
+Subscription URLs and server configurations are stored in the app's Room database. Treat them as credentials. Android backup is disabled, and HTTP request logging is not enabled. Do not share configuration links or signing keys in public issues.
 
-- Plain-text or Base64-encoded subscriptions (standard or URL-safe, padded or unpadded)
-- Protocols: `vmess://`, `vless://`, `trojan://`, `ss://` (SIP002 & legacy)
-- Invalid lines are skipped safely without crashing
-- Duplicate configs are removed using a canonical SHA-256 fingerprint
-- **Locations** are derived strictly from flag emojis or explicit country names/codes in the remark; otherwise displayed as **Unknown** (`نامشخص`). Locations are never invented.
-- **Latency** is measured concurrently via raw TCP socket connect time (`host:port`) with a configurable timeout and labeled **TCP ping**.
-
----
-
-## 3. Plugging in `AndroidLibXrayLite` (`libv2ray.aar`) and `tun2socks`
-
-This project deliberately ships with `NotInstalledEngine`, which:
-- Always reports `VPN core not installed`
-- Never fakes a `Connected` state
-- Never opens a TUN interface via `VpnService.Builder.establish()`
-
-To enable real tunneling in **Android Studio** on your local machine:
-
-### Step 1: Add the native AAR libraries
-1. Obtain or build `libv2ray.aar` from **AndroidLibXrayLite** (e.g. `2dust/AndroidLibXrayLite`) using `gomobile`.
-2. Obtain or build a `tun2socks` bridge (for example `hev-socks5-tunnel` or `go-tun2socks`) compiled for `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
-3. Place the `.aar` files into `app/libs/` and add them to `app/build.gradle.kts`:
-
-```kotlin
-dependencies {
-    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
-}
-```
-
-### Step 2: Implement `VpnCoreEngine`
-Create a real implementation such as `XrayCoreEngine.kt` implementing `com.example.vpn.VpnCoreEngine`:
-
-```kotlin
-class XrayCoreEngine(private val context: Context) : VpnCoreEngine {
-    override val isCoreInstalled: Boolean = true
-
-    private val _status = MutableStateFlow<VpnConnectionStatus>(VpnConnectionStatus.Disconnected)
-    override val status: StateFlow<VpnConnectionStatus> = _status.asStateFlow()
-
-    override fun start(config: ServerConfigEntity, tunFd: Int) {
-        _status.value = VpnConnectionStatus.Connecting
-        // 1. Convert config.rawUri into a valid Xray JSON outbound configuration
-        //    with a local SOCKS5 inbound (e.g. 127.0.0.1:10808).
-        // 2. Initialize libv2ray core controller and start with the generated JSON.
-        // 3. Start tun2socks pointing at tunFd and local SOCKS5 127.0.0.1:10808.
-        // 4. Register VpnService.protect(socketFd) callback to prevent routing loops.
-        // 5. Update _status.value = VpnConnectionStatus.Connected(config.remark)
-        //    only after both Xray core and tun2socks confirm startup.
-    }
-
-    override fun stop() {
-        // 1. Stop tun2socks.
-        // 2. Stop libv2ray core controller.
-        // 3. Set _status.value = VpnConnectionStatus.Disconnected
-    }
-}
-```
-
-### Step 3: Wire `AvatarPingVpnService`
-In `app/src/main/java/com/example/vpn/AvatarPingVpnService.kt`:
-1. Inside `handleStartRequest(serverId)`, once `engine.isCoreInstalled` is `true`:
-   - Fetch the selected `ServerConfigEntity` from Room by `serverId`.
-   - Call `Builder().setSession(...).addAddress("10.0.0.2", 24).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1").setMtu(1500).establish()`.
-   - Exclude the app itself (`addDisallowedApplication(packageName)`) or protect outbound sockets via `protect(fd)` so core traffic does not loop into the TUN interface.
-   - Pass `tunInterface!!.fd` into `engine.start(config, tunFd)`.
-   - Keep the foreground notification ongoing while connected.
-
-### Step 4: Swap the engine in `AppContainer`
-In `app/src/main/java/com/example/AvatarPingApp.kt`, replace:
-
-```kotlin
-val vpnCoreEngine: VpnCoreEngine = NotInstalledEngine()
-```
-
-with:
-
-```kotlin
-val vpnCoreEngine: VpnCoreEngine = XrayCoreEngine(application)
-```
-
----
-
-## 4. Security & Privacy Notes
-- `android:usesCleartextTraffic="false"` enforces HTTPS at the OS level.
-- `UrlValidator` rejects non-HTTPS URLs and `SubscriptionFetcher` blocks redirects to HTTP.
-- No HTTP body/URL logging interceptor is installed.
-- `android:allowBackup="false"` prevents automatic cloud backup of user subscription URLs.
+If the app reports that the VPN core is not installed, build the native libraries before building the APK. If a connection fails, check the server link, VPN permission and supported device architecture. A successful TCP ping only confirms that the server port is reachable.

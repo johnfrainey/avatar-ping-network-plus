@@ -17,3 +17,7 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+my-upload-key.jks
+app/libs/libxraybridge.aar
+app/src/main/jniLibs/
+native/hevtun/

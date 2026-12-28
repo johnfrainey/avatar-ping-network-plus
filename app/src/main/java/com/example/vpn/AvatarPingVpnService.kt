@@ -13,24 +13,15 @@ import androidx.core.app.NotificationCompat
 import com.example.AvatarPingApp
 import com.example.MainActivity
 import com.example.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executors
 
-/**
- * Skeleton [VpnService] ready to host a real `AndroidLibXrayLite` (`libv2ray.aar`) + `tun2socks`
- * engine.
- *
- * While [VpnCoreEngine.isCoreInstalled] is false (the default [NotInstalledEngine]), this service
- * explicitly does NOT call `Builder().establish()` and instead updates engine status to
- * [VpnConnectionStatus.NotInstalled] and displays a clear foreground notification before stopping.
- */
+/** Owns the TUN descriptor and serializes native start/stop operations. */
 class AvatarPingVpnService : VpnService() {
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
     private var tunInterface: ParcelFileDescriptor? = null
-
     private val engine: VpnCoreEngine
         get() = (application as AvatarPingApp).container.vpnCoreEngine
 
@@ -41,84 +32,78 @@ class AvatarPingVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> {
-                stopTunnel()
-                return START_NOT_STICKY
-            }
-
             ACTION_START -> {
                 val serverId = intent.getLongExtra(EXTRA_SERVER_ID, -1L)
-                promoteToForeground(getString(R.string.vpn_notification_not_installed))
-                handleStartRequest(serverId)
+                promoteToForeground("Connecting")
+                worker.execute { startTunnel(serverId, startId) }
             }
-
-            else -> {
-                stopSelf()
+            ACTION_STOP -> worker.execute {
+                closeTunnel()
+                finishService(startId)
             }
+            else -> finishService(startId)
         }
         return START_NOT_STICKY
     }
 
-    private fun handleStartRequest(serverId: Long) {
-        if (!engine.isCoreInstalled) {
-            // Do NOT establish a TUN interface when no native VPN core is installed.
-            serviceScope.launch {
-                val server = if (serverId > 0L) {
-                    (application as AvatarPingApp).container.database.appDao().getServerById(serverId)
-                } else {
-                    null
-                }
-                if (server != null) {
-                    engine.start(server, tunFd = -1)
-                } else {
-                    engine.stop()
-                }
+    private fun startTunnel(serverId: Long, startId: Int) {
+        closeTunnel()
+        try {
+            if (!engine.isCoreInstalled) {
+                engine.fail("VPN core not installed")
+                finishService(startId)
+                return
             }
-            updateNotification(getString(R.string.vpn_notification_not_installed))
-            stopForeground(STOP_FOREGROUND_DETACH)
-            stopSelf()
-            return
+            val server = kotlinx.coroutines.runBlocking {
+                (application as AvatarPingApp).container.database.appDao().getServerById(serverId)
+            } ?: error("Server not found")
+            tunInterface = Builder()
+                .setSession(getString(R.string.app_name))
+                .addAddress("10.0.0.2", 24)
+                .addRoute("0.0.0.0", 0)
+                .addDnsServer("1.1.1.1")
+                .setMtu(1500)
+                .establish() ?: error("VPN permission was revoked")
+            engine.start(server, tunInterface!!.fd) { fd -> protect(fd) }
+            if (engine.status.value is VpnConnectionStatus.Connected) {
+                main.post { updateNotification("Connected") }
+            } else {
+                closeTun()
+                finishService(startId)
+            }
+        } catch (_: Exception) {
+            engine.fail("Could not establish the VPN tunnel. Check VPN permission and server settings.")
+            closeTun()
+            finishService(startId)
         }
-
-        // Integration hook for AndroidLibXrayLite (libv2ray.aar) + tun2socks:
-        // 1. Resolve the selected ServerConfigEntity from Room by serverId.
-        // 2. Build and establish the TUN interface ONLY when the real core is linked:
-        //    val builder = Builder()
-        //        .setSession(getString(R.string.app_name))
-        //        .addAddress("10.0.0.2", 24)
-        //        .addRoute("0.0.0.0", 0)
-        //        .addDnsServer("1.1.1.1")
-        //        .setMtu(1500)
-        //    tunInterface = builder.establish()
-        // 3. Call engine.start(config, tunInterface!!.fd)
-        // See README.md for step-by-step Android Studio integration instructions.
-        stopTunnel()
     }
 
-    private fun stopTunnel() {
+    private fun closeTun() {
+        runCatching { tunInterface?.close() }
+        tunInterface = null
+    }
+
+    private fun closeTunnel() {
         engine.stop()
-        try {
-            tunInterface?.close()
-        } catch (_: Exception) {
-            // Ignore close errors
-        } finally {
-            tunInterface = null
+        closeTun()
+    }
+
+    private fun finishService(startId: Int) {
+        main.post {
+            if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
         }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
     }
 
     override fun onRevoke() {
-        stopTunnel()
+        if (!worker.isShutdown) worker.execute { closeTunnel() }
+        stopSelf()
         super.onRevoke()
     }
 
     override fun onDestroy() {
-        serviceScope.cancel()
-        try {
-            tunInterface?.close()
-        } catch (_: Exception) {
-            // Ignore close errors
+        if (!worker.isShutdown) {
+            worker.execute { closeTunnel() }
+            worker.shutdown()
         }
         super.onDestroy()
     }
@@ -138,7 +123,7 @@ class AvatarPingVpnService : VpnService() {
 
     private fun updateNotification(statusText: String) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        manager.notify(NOTIFICATION_ID, buildNotification(statusText))
+        runCatching { manager.notify(NOTIFICATION_ID, buildNotification(statusText)) }
     }
 
     private fun buildNotification(statusText: String): Notification {
@@ -166,8 +151,8 @@ class AvatarPingVpnService : VpnService() {
             .setContentTitle(getString(R.string.vpn_notification_title))
             .setContentText(statusText)
             .setContentIntent(contentPendingIntent)
-            .setOngoing(false)
-            .setAutoCancel(true)
+            .setOngoing(true)
+            .setAutoCancel(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .addAction(0, getString(R.string.vpn_notification_stop), stopPendingIntent)
             .build()

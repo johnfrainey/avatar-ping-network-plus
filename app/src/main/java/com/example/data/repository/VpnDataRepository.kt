@@ -68,8 +68,9 @@ class VpnDataRepository(
         var manifestSuccess = false
         var manifestError: String? = null
 
-        val manifestResult = fetcher.fetchSourcesManifest(sourcesUrl)
+        val manifestResult = if (sourcesUrl.isBlank()) null else fetcher.fetchSourcesManifest(sourcesUrl)
         when (manifestResult) {
+            null -> Unit
             is FetchResult.Failure -> {
                 manifestSuccess = false
                 manifestError = when (manifestResult.errorCode) {
@@ -151,6 +152,11 @@ class VpnDataRepository(
 
                 is FetchResult.Success -> {
                     val parsed = SubscriptionParser.parseSubscription(fetch.data)
+                    if (parsed.isEmpty()) {
+                        failedCount++
+                        dao.updateSourceSyncMeta(source.id, source.serverCount, source.lastUpdatedMillis, "INVALID_SUBSCRIPTION")
+                        return@forEach
+                    }
                     val entities = SubscriptionParser.toEntities(source.id, parsed).map { entity ->
                         val prev = previousLatencies[entity.fingerprint]
                         if (prev != null) {
@@ -216,6 +222,10 @@ class VpnDataRepository(
 
             is FetchResult.Success -> {
                 val parsed = SubscriptionParser.parseSubscription(fetch.data)
+                if (parsed.isEmpty()) {
+                    dao.updateSourceSyncMeta(source.id, source.serverCount, source.lastUpdatedMillis, "INVALID_SUBSCRIPTION")
+                    return false
+                }
                 val entities = SubscriptionParser.toEntities(source.id, parsed).map { entity ->
                     val prev = previousLatencies[entity.fingerprint]
                     if (prev != null) {

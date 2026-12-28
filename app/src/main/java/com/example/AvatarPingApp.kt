@@ -6,7 +6,7 @@ import com.example.data.local.PreferencesRepository
 import com.example.data.ping.TcpPingTester
 import com.example.data.remote.SubscriptionFetcher
 import com.example.data.repository.VpnDataRepository
-import com.example.vpn.NotInstalledEngine
+import com.example.vpn.VpnEngineFactory
 import com.example.vpn.VpnCoreEngine
 
 /**
@@ -17,7 +17,7 @@ class AppContainer(application: Application) {
     val preferencesRepository: PreferencesRepository = PreferencesRepository(application)
     val subscriptionFetcher: SubscriptionFetcher = SubscriptionFetcher()
     val tcpPingTester: TcpPingTester = TcpPingTester()
-    val vpnCoreEngine: VpnCoreEngine = NotInstalledEngine()
+    val vpnCoreEngine: VpnCoreEngine = VpnEngineFactory.create(application)
 
     val repository: VpnDataRepository = VpnDataRepository(
         dao = database.appDao(),

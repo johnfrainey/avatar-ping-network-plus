@@ -34,7 +34,7 @@ class SubscriptionFetcher {
         .connectTimeout(Config.NETWORK_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(Config.NETWORK_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .callTimeout(Config.NETWORK_CONNECT_TIMEOUT_SECONDS + Config.NETWORK_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .followSslRedirects(true)
+        .followSslRedirects(false)
         .followRedirects(true)
         .build()
 
@@ -47,8 +47,9 @@ class SubscriptionFetcher {
             is FetchResult.Success -> {
                 try {
                     val manifest = manifestAdapter.fromJson(raw.data)
-                    if (manifest == null) {
-                        FetchResult.Failure(FetchErrorCode.INVALID_JSON, "Manifest was null")
+                    if (manifest == null || manifest.version != Config.SUPPORTED_SCHEMA_VERSION ||
+                        manifest.sources.any { !UrlValidator.isValidHttpsUrl(it.url) }) {
+                        FetchResult.Failure(FetchErrorCode.INVALID_JSON, "Invalid manifest")
                     } else {
                         FetchResult.Success(manifest)
                     }

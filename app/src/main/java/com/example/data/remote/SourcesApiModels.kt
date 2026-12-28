@@ -6,7 +6,7 @@ import java.net.URI
 @JsonClass(generateAdapter = true)
 data class RemoteSourcesManifest(
     val version: Int = 1,
-    val sources: List<RemoteSourceItem> = emptyList(),
+    val sources: List<RemoteSourceItem>,
 )
 
 @JsonClass(generateAdapter = true)
