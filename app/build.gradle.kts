@@ -68,7 +68,7 @@ android {
     includeInApk = false
     includeInBundle = true
   }
-  sourceSets.getByName("main").java.srcDir(
+  sourceSets.getByName("main").kotlin.directories.add(
     if (file("libs/libxraybridge.aar").isFile) "src/native/java" else "src/noNative/java"
   )
 }

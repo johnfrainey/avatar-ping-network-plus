@@ -30,11 +30,28 @@ jobs:
       - name: Set NDK location
         run: |
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        id: native-cache
+        with:
+          path: |
+            app/libs/libxraybridge.aar
+            app/src/main/jniLibs
+          key: native-v1-linux-go1246-ndk272-${{ hashFiles('native/xray-bridge/**', 'scripts/**') }}
       - name: Build Xray and TUN libraries
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
           bash scripts/build-xray-aar.sh
           bash scripts/build-hevtun.sh
+      - name: Verify native libraries
+        run: |
           bash scripts/verify-native-libs.sh
+      - uses: actions/cache/save@v4
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            app/libs/libxraybridge.aar
+            app/src/main/jniLibs
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - uses: gradle/actions/setup-gradle@v4
       - name: Test and build APK
         run: bash gradlew testDebugUnitTest assembleDebug --stacktrace
