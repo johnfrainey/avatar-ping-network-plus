@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -24,9 +24,11 @@ jobs:
         with:
           go-version: '1.24.6'
           cache: false
-      - name: Install Android SDK and NDK
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-37.0 ndk;27.2.12479018'
+      - name: Set NDK location
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-37.0" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Build Xray and TUN libraries
         run: |
