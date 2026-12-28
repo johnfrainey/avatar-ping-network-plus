@@ -114,7 +114,7 @@ data class AppStrings(
 
 val PersianStrings = AppStrings(
     language = AppLanguage.PERSIAN,
-    appTitle = "آواتار پینگ وی‌پی‌ان",
+    appTitle = "آواتار پینگ فری وی‌پی‌ان",
     appSubtitle = "کلاینت اشتراک V2Ray / Xray",
     navHome = "خانه",
     navServers = "سرورها",
@@ -230,7 +230,7 @@ val PersianStrings = AppStrings(
 
 val EnglishStrings = AppStrings(
     language = AppLanguage.ENGLISH,
-    appTitle = "Avatar Ping VPN",
+    appTitle = "Avatar Ping Free VPN",
     appSubtitle = "V2Ray / Xray Subscription Client",
     navHome = "Home",
     navServers = "Servers",

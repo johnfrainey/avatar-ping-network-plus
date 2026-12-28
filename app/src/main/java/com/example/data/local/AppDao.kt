@@ -22,7 +22,7 @@ interface AppDao {
     @Query("SELECT * FROM subscription_sources WHERE url = :url LIMIT 1")
     suspend fun getSourceByUrl(url: String): SubscriptionSourceEntity?
 
-    @Insert(onConflict = OnConflictStrategy.ABORT)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSource(source: SubscriptionSourceEntity): Long
 
     @Update
@@ -42,7 +42,7 @@ interface AppDao {
         SELECT s.* FROM server_configs s
         INNER JOIN subscription_sources src ON s.sourceId = src.id
         WHERE src.enabled = 1
-        ORDER BY s.locationNameEn ASC, s.remark ASC
+        ORDER BY CASE WHEN src.origin = 'LOCAL' THEN 0 ELSE 1 END, s.locationNameEn ASC, s.remark ASC
         """
     )
     fun observeEnabledServers(): Flow<List<ServerConfigEntity>>
@@ -68,6 +68,12 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertServersIgnore(servers: List<ServerConfigEntity>): List<Long>
 
+    @Update
+    suspend fun updateServers(servers: List<ServerConfigEntity>)
+
+    @Query("DELETE FROM server_configs WHERE id = :id")
+    suspend fun deleteServerById(id: Long)
+
     @Query("DELETE FROM server_configs WHERE sourceId = :sourceId")
     suspend fun deleteServersForSource(sourceId: Long)
 
@@ -76,10 +82,19 @@ interface AppDao {
 
     @Transaction
     suspend fun replaceServersForSource(sourceId: Long, newServers: List<ServerConfigEntity>): Int {
-        deleteServersForSource(sourceId)
-        if (newServers.isEmpty()) return 0
-        val insertedIds = insertServersIgnore(newServers)
-        return insertedIds.count { it != -1L }
+        val previous = getServersForSource(sourceId).associateBy { it.fingerprint }
+        val incoming = newServers.distinctBy { it.fingerprint }
+        val fingerprints = incoming.mapTo(HashSet()) { it.fingerprint }
+        previous.values.filter { it.fingerprint !in fingerprints }.forEach { deleteServerById(it.id) }
+        val updates = incoming.mapNotNull { server ->
+            previous[server.fingerprint]?.let { old ->
+                server.copy(id = old.id, latencyMs = old.latencyMs, lastPingMillis = old.lastPingMillis)
+            }
+        }
+        if (updates.isNotEmpty()) updateServers(updates)
+        val additions = incoming.filter { it.fingerprint !in previous }
+        val inserted = if (additions.isEmpty()) 0 else insertServersIgnore(additions).count { it != -1L }
+        return updates.size + inserted
     }
 }
 

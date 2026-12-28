@@ -1,50 +1,57 @@
-# Avatar Ping VPN
+# Avatar Ping Free VPN
 
-An Android subscription client for managing VLESS, VMess, Trojan and Shadowsocks servers. Built with Kotlin, Jetpack Compose, Room, DataStore and OkHttp. The interface supports Persian and English.
+A native Android subscription client built with Kotlin, Jetpack Compose and Material 3. The dark interface defaults to Persian with right-to-left layout and also supports English.
 
-## Features
+## Current scope
 
-- Import HTTPS subscriptions in plain text or Base64 format.
-- Manage local sources and optionally synchronize a remote source manifest.
-- Measure server TCP connection latency and organize servers by location.
-- Connect through Xray-core and a hev-socks5-tunnel TUN bridge when the native libraries are included in the APK.
-
-## Build
-
-The project uses JDK 21, the Gradle wrapper and Android SDK 37.0. JDK 21 is required for the API 36 Robolectric tests. A normal Android Studio build without the native libraries can run the interface and subscription tools, but cannot establish a VPN connection.
-
-The **Android build** GitHub Actions workflow builds the native libraries, runs unit tests and produces a debug APK as a workflow artifact. Run it from the Actions tab or push a change to `main` or a `fix/` branch.
-
-To build a VPN-enabled APK locally on Linux or macOS, install Go 1.24.6, Android SDK 37.0 and NDK 27.2.12479018. Set `ANDROID_HOME` and `ANDROID_NDK_HOME` to their installation directories, then run
-
-```bash
-bash scripts/build-xray-aar.sh
-bash scripts/build-hevtun.sh
-bash scripts/verify-native-libs.sh
-bash gradlew testDebugUnitTest assembleDebug
-```
-
-The generated APK is in `app/build/outputs/apk/debug/`. Native libraries are generated locally and are excluded from Git. On Windows, use a Linux environment with the Android toolchain or the GitHub Actions workflow for the native build.
-
-Release signing is optional. Provide the existing signing key through `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD` and optionally `KEY_ALIAS` before running `assembleRelease`. Without a key, the release APK is unsigned. Keep the key and passwords private. An update to an installed APK must use the same application ID and signing key.
+The app manages V2Ray/Xray subscriptions and measures TCP connection latency. The VPN engine is deliberately a placeholder. The connection screen reports **VPN core not installed** and never claims a working tunnel. No native binaries are included.
 
 ## Remote sources
 
-Set `Config.SOURCES_URL` in `app/src/main/java/com/example/Config.kt` to an HTTPS manifest URL. Leave it empty to use only sources added in the app. A manifest has this format
+Set the single `Config.SOURCES_URL` constant in `app/src/main/java/com/example/Config.kt` to the HTTPS URL of a JSON manifest you host.
 
 ```json
 {
   "version": 1,
   "sources": [
-    { "name": "Main", "url": "https://example.com/subscription.txt", "enabled": true }
+    { "name": "Main", "url": "https://example.com/sub.txt", "enabled": true }
   ]
 }
 ```
 
-Remote sources are synchronized from the manifest. Local sources remain under the user's control. Failed or unrecognized subscription responses retain the previous cached servers. HTTPS redirects to HTTP are disabled.
+The owner can change the hosted manifest to add, disable or remove sources without publishing another APK. On launch, when auto-update is enabled, and when the user presses Update, the app synchronizes the manifest and refreshes enabled subscriptions. Removed or disabled remote sources disappear. Local sources remain under the user's control.
 
-## Privacy and troubleshooting
+An empty URL disables remote manifest fetching. Failed requests and unrecognized subscription responses retain the last successful cached servers and display an error. An explicitly empty manifest source list removes all remote sources.
 
-Subscription URLs and server configurations are stored in the app's Room database. Treat them as credentials. Android backup is disabled, and HTTP request logging is not enabled. Do not share configuration links or signing keys in public issues.
+## Subscriptions and screens
 
-If the app reports that the VPN core is not installed, build the native libraries before building the APK. If a connection fails, check the server link, VPN permission and supported device architecture. A successful TCP ping only confirms that the server port is reachable.
+Subscriptions can be plain text or Base64, with one VMess, VLESS, Trojan or Shadowsocks link per line. Invalid entries are skipped and duplicate configurations are removed. Locations come from the remark's flag or country name when recognizable. Otherwise the location is Unknown.
+
+Home shows the connection state and selected server. Servers can be searched, grouped and sorted by TCP ping. Sources supports local HTTPS links and refresh. Settings includes language and auto-update preferences.
+
+TCP ping measures a TCP socket connection to the server. It does not verify VPN connectivity.
+
+## Build
+
+Use JDK 21, Android SDK 37.0 and the Gradle wrapper. Run
+
+```bash
+bash gradlew testDebugUnitTest assembleDebug
+```
+
+The debug APK is in `app/build/outputs/apk/debug/`. The **Android preview build** workflow also produces an APK artifact. Release signing requires your own keystore. Keep signing credentials private.
+
+## VPN integration
+
+`VpnCoreEngine` defines the start, stop and status boundary. `NotInstalledEngine` is the default. `AvatarPingVpnService` provides the Android VPN service and foreground notification, and does not establish a TUN interface while the core is absent.
+
+To add a working tunnel in Android Studio later
+
+1. Build or obtain a compatible AndroidLibXrayLite `libv2ray.aar` and a compatible tun2socks bridge for the device ABIs. Place the libraries in the app module and add their Gradle dependencies.
+2. Implement `VpnCoreEngine` to translate the selected configuration into Xray JSON, start the core and forward the TUN descriptor through tun2socks. Protect outbound sockets with `VpnService.protect` to prevent routing loops.
+3. Update the service to establish the TUN only after a real engine is available. Release resources on stop or failure and report Connected only after startup succeeds.
+4. Replace `NotInstalledEngine` in `AppContainer` with the real implementation. Test on physical devices before distributing a VPN-enabled build.
+
+## Privacy
+
+The app has no ads, analytics or configuration logging. Subscription URLs and configurations are stored in the app's local Room database. Android backup is disabled. Use HTTPS for manifests and subscriptions and avoid sharing credentials publicly.

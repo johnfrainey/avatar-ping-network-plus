@@ -37,12 +37,10 @@ interface VpnCoreEngine {
      * Starts the proxy/VPN core using the selected [config] and the established TUN file
      * descriptor [tunFd] (or -1 if running without a TUN interface).
      */
-    fun start(config: ServerConfigEntity, tunFd: Int, protectSocket: (Int) -> Boolean)
+    fun start(config: ServerConfigEntity, tunFd: Int)
 
     /**
      * Stops any active tunnel session and releases native resources.
      */
     fun stop()
-
-    fun fail(message: String)
 }

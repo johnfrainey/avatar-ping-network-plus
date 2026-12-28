@@ -1,5 +1,5 @@
 {
-  "name": "Avatar Ping VPN",
+  "name": "Avatar Ping Free VPN",
   "description": "V2Ray and Xray subscription client with remote source sync, TCP ping latency testing, and Persian (RTL) and English dark UI.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

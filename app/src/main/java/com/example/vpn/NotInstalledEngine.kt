@@ -20,7 +20,7 @@ class NotInstalledEngine : VpnCoreEngine {
     )
     override val status: StateFlow<VpnConnectionStatus> = _status.asStateFlow()
 
-    override fun start(config: ServerConfigEntity, tunFd: Int, protectSocket: (Int) -> Boolean) {
+    override fun start(config: ServerConfigEntity, tunFd: Int) {
         _status.value = VpnConnectionStatus.NotInstalled(
             VpnConnectionStatus.DEFAULT_NOT_INSTALLED_MESSAGE,
         )
@@ -31,6 +31,4 @@ class NotInstalledEngine : VpnCoreEngine {
             VpnConnectionStatus.DEFAULT_NOT_INSTALLED_MESSAGE,
         )
     }
-
-    override fun fail(message: String) = stop()
 }
