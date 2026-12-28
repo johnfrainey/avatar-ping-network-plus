@@ -11,7 +11,7 @@ An Android subscription client for managing VLESS, VMess, Trojan and Shadowsocks
 
 ## Build
 
-The project uses JDK 17, the Gradle wrapper and Android SDK 37.0. A normal Android Studio build without the native libraries can run the interface and subscription tools, but cannot establish a VPN connection.
+The project uses JDK 21, the Gradle wrapper and Android SDK 37.0. JDK 21 is required for the API 36 Robolectric tests. A normal Android Studio build without the native libraries can run the interface and subscription tools, but cannot establish a VPN connection.
 
 The **Android build** GitHub Actions workflow builds the native libraries, runs unit tests and produces a debug APK as a workflow artifact. Run it from the Actions tab or push a change to `main` or a `fix/` branch.
 
