@@ -57,7 +57,7 @@ object SubscriptionParser {
                 sourceId = sourceId,
                 fingerprint = item.fingerprint,
                 protocol = item.protocol.name,
-                remark = item.remark,
+                remark = if (item.remark.contains("://") || item.remark.contains("www.", ignoreCase = true) || item.remark.contains(item.host, ignoreCase = true)) "Server" else item.remark,
                 host = item.host,
                 port = item.port,
                 locationCode = item.location.code,

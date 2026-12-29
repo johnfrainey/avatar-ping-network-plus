@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.net.URI
 
 plugins {
   alias(libs.plugins.android.application)
@@ -20,7 +21,7 @@ android {
     versionName = "1.1"
 
     val sourcesUrl = System.getenv("VPN_SOURCES_URL").orEmpty()
-    require(sourcesUrl.isEmpty() || java.net.URI(sourcesUrl).scheme == "https") { "HTTPS source required" }
+    require(sourcesUrl.isEmpty() || URI(sourcesUrl).scheme == "https") { "HTTPS source required" }
     buildConfigField("String", "SOURCES_URL", "\"" + sourcesUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
