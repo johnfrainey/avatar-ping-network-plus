@@ -9,7 +9,7 @@ go install "golang.org/x/mobile/cmd/gobind@$MOBILE"
 gomobile init
 mkdir -p "$ROOT/app/libs"
 cd "$ROOT/native/bridge"
-go test -tags 'with_quic,with_utls,with_gvisor' ./...
+go test -ldflags=-checklinkname=0 -tags 'with_quic,with_utls,with_gvisor,badlinkname,tfogo_checklinkname0,http2legacy' ./...
 gomobile bind -v -target=android/arm64,android/arm,android/amd64 -androidapi=24 \
-  -tags=with_quic,with_utls,with_gvisor -trimpath -ldflags='-s -w -buildid=' \
+  -tags=with_quic,with_utls,with_gvisor,badlinkname,tfogo_checklinkname0,http2legacy -trimpath -ldflags='-s -w -buildid= -checklinkname=0' \
   -o "$ROOT/app/libs/nativebridge.aar" .
