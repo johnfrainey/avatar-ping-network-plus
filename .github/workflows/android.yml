@@ -32,14 +32,25 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.0 ndk;28.0.13004108'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        id: native-cache
+        with:
+          path: |
+            app/libs/nativebridge.aar
+            app/src/main/jniLibs
+          key: native-${{ runner.os }}-ndk28-go127-${{ hashFiles('native/bridge/**', 'scripts/build-bridge.sh', 'scripts/build-hev.sh') }}
       - name: Build native cores and TUN bridge
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
           bash scripts/build-bridge.sh
           bash scripts/build-hev.sh
-          bash scripts/verify-native.sh
+      - name: Verify native libraries
+        run: bash scripts/verify-native.sh
       - name: Test and build preview
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: bash gradlew testDebugUnitTest assembleDebug --stacktrace
+        run: |
+          bash scripts/run-gradle.sh assembleDebug
+          bash scripts/run-gradle.sh testDebugUnitTest
       - uses: actions/upload-artifact@v4
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
@@ -60,7 +71,7 @@ jobs:
           trap 'rm -f "$KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
-          bash gradlew testReleaseUnitTest assembleRelease --stacktrace
+          bash scripts/run-gradle.sh testReleaseUnitTest assembleRelease
           test -s app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v')
