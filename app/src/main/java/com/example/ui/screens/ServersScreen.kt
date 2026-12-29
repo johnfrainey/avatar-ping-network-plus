@@ -412,7 +412,7 @@ private fun ServerListCard(
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "${server.host}:${server.port}",
+                    text = "••••••",
                     style = MonoCaptionStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

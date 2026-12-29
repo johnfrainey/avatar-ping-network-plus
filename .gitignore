@@ -18,3 +18,11 @@ local.properties
 debug.keystore
 .android-preview/
 my-upload-key.jks
+
+# Generated native binaries and signing material
+app/libs/*.aar
+app/src/main/jniLibs/
+*.jks
+*.keystore
+native-deps.log
+native-test.log

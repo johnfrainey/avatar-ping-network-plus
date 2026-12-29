@@ -19,7 +19,7 @@ package com.example
 object Config {
     // Set to your HTTPS manifest URL, for example https://example.com/sources.json.
     // An empty value keeps local sources usable without a remote manifest.
-    const val SOURCES_URL: String = ""
+    val SOURCES_URL: String = BuildConfig.SOURCES_URL
 
     const val NETWORK_CONNECT_TIMEOUT_SECONDS: Long = 10L
     const val NETWORK_READ_TIMEOUT_SECONDS: Long = 15L
@@ -29,6 +29,6 @@ object Config {
     const val TCP_PING_MAX_CONCURRENCY: Int = 12
     const val TCP_PING_UNREACHABLE_MS: Int = -1
 
-    const val APP_VERSION_NAME: String = "1.0"
+    const val APP_VERSION_NAME: String = "1.1"
     const val SUPPORTED_SCHEMA_VERSION: Int = 1
 }

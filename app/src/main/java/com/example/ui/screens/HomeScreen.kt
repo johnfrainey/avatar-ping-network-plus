@@ -336,7 +336,7 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "${selected.host}:${selected.port}",
+                                    text = "••••••",
                                     style = MonoCaptionStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

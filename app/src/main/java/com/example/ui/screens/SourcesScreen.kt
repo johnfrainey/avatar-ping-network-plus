@@ -356,7 +356,7 @@ private fun SourceItemCard(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = source.url,
+                        text = "••••••",
                         style = MonoCaptionStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -462,6 +462,7 @@ private fun AddLocalSourceDialog(
                 )
                 OutlinedTextField(
                     value = url,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     onValueChange = { url = it },
                     label = { Text(strings.sourceUrlLabel) },
                     placeholder = { Text(strings.sourceUrlPlaceholder) },

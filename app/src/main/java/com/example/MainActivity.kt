@@ -350,6 +350,7 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
                                 uiState = uiState,
                                 onLanguageChange = viewModel::setLanguage,
                                 onAutoUpdateChange = viewModel::setAutoUpdateOnLaunch,
+                                onCoreChange = viewModel::setCore,
                             )
                         }
                     }

@@ -258,13 +258,7 @@ class VpnDataRepository(
         if (existing != null) {
             return AddSourceResult.DuplicateUrl
         }
-        val cleanName = name.trim().ifEmpty {
-            try {
-                java.net.URI(trimmedUrl).host ?: "Local Source"
-            } catch (_: Exception) {
-                "Local Source"
-            }
-        }
+        val cleanName = name.trim().ifEmpty { "Local Source" }
         val id = dao.insertSource(
             SubscriptionSourceEntity(
                 name = cleanName,
@@ -294,6 +288,8 @@ class VpnDataRepository(
     suspend fun setLanguage(language: AppLanguage) {
         preferences.setLanguage(language)
     }
+
+    suspend fun setCore(core: com.example.vpn.CoreType) { preferences.setCore(core) }
 
     suspend fun setAutoUpdateOnLaunch(enabled: Boolean) {
         preferences.setAutoUpdateOnLaunch(enabled)
