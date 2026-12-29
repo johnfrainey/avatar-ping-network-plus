@@ -38,10 +38,10 @@ jobs:
           bash scripts/build-hev.sh
           bash scripts/verify-native.sh
       - name: Test and build preview
-        if: !startsWith(github.ref, 'refs/tags/v')
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: bash gradlew testDebugUnitTest assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
-        if: !startsWith(github.ref, 'refs/tags/v')
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
           name: avatar-ping-native-preview
           path: app/build/outputs/apk/debug/*.apk
