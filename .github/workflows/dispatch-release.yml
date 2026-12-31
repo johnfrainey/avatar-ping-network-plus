@@ -32,13 +32,13 @@ jobs:
           tag=v1.1.4
           target=$(tr -d '\r\n' < ".release-request/$tag")
           [[ "$target" =~ ^[0-9a-f]{40}$ ]]
-          expected_head=1abe06e0ed16badfd331e6d6ea9d872c0c8e7eef
+          expected_head=c7fe183a4f5c01f5cf689c9f964e649b9432090e
 
           gh api "repos/$repo/pulls/4" | jq -e \
             --arg target "$target" --arg head "$expected_head" \
             '.merged == true and .base.ref == "main" and .head.sha == $head and .merge_commit_sha == $target' >/dev/null
           test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$target"
-          gh api "repos/$repo/actions/runs/53049275342" | jq -e --arg head "$expected_head" '.conclusion == "success" and .head_sha == $head and .event == "pull_request"' >/dev/null
+          gh api "repos/$repo/actions/runs/53049939668" | jq -e --arg head "$expected_head" '.conclusion == "success" and .head_sha == $head and .event == "pull_request"' >/dev/null
           gh api -X GET "repos/$repo/actions/workflows/android.yml/runs" \
             -f branch=main -f event=push -f head_sha="$target" -f per_page=100 | \
             jq -e --arg target "$target" '.workflow_runs | any(.[]; .head_sha == $target and .conclusion == "success")' >/dev/null
