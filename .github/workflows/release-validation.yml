@@ -47,14 +47,46 @@ jobs:
           fi
           response=$(mktemp "$RUNNER_TEMP/subscription.XXXXXX")
           trap 'rm -f "$response"' EXIT
-          if ! curl --fail --silent --location --proto '=https' --proto-redir '=https' \
-            --connect-timeout 15 --max-time 45 --max-filesize 10485760 \
-            --output "$response" --url "$VPN_SOURCES_URL" 2>/dev/null; then
-            echo "Configured subscription endpoint did not return a successful HTTPS response." >&2
+          rc=0
+          http_status=$(curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 10 --max-time 25 --max-filesize 4194304 --compressed \
+            --header 'Accept: application/json, text/plain, */*' --user-agent 'okhttp/4.10.0' \
+            --output "$response" --write-out '%{http_code}' --url "$VPN_SOURCES_URL" 2>/dev/null) || rc=$?
+          if test "$rc" -ne 0; then
+            printf 'Subscription request failed: curl exit code %d, HTTP status %s.\n' "$rc" "$http_status" >&2
             exit 1
           fi
-          if ! test -s "$response"; then
-            echo "Configured subscription endpoint returned an empty response." >&2
+          if ! python3 - "$response" <<'PY' 2>/dev/null
+          import base64
+          import json
+          import sys
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          body = Path(sys.argv[1]).read_bytes()
+          assert 0 < len(body) <= 4 * 1024 * 1024
+          payload = body.decode("utf-8").strip()
+          def has_config(text):
+              return any(line.strip().lower().startswith(("vmess://", "vless://", "trojan://", "ss://")) for line in text.splitlines())
+          if has_config(payload):
+              print("Plain-text subscription format recognized.")
+              sys.exit(0)
+          try:
+              compact = "".join(payload.split())
+              decoded = base64.b64decode(compact + "=" * (-len(compact) % 4), altchars=b"-_", validate=True).decode("utf-8")
+              if has_config(decoded):
+                  print("Base64 subscription format recognized.")
+                  sys.exit(0)
+          except Exception:
+              pass
+          manifest = json.loads(payload)
+          assert isinstance(manifest, dict) and manifest.get("version", 1) == 1
+          assert isinstance(manifest["sources"], list)
+          assert any(item.get("enabled", True) for item in manifest["sources"])
+          assert all(urlsplit(item["url"]).scheme == "https" and urlsplit(item["url"]).hostname for item in manifest["sources"])
+          print("HTTPS source manifest format recognized.")
+          PY
+          then
+            echo "Subscription response is empty or not a recognized app subscription format." >&2
             exit 1
           fi
-          echo "Configured HTTPS subscription endpoint returned a nonempty response."
