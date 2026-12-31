@@ -63,8 +63,9 @@ jobs:
       - name: Test and build preview
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: |
-          bash scripts/run-gradle.sh assembleDebug
-          bash scripts/run-gradle.sh testDebugUnitTest
+          bash scripts/run-gradle.sh :app:assembleDebug :app:testDebugUnitTest
+          # Build and test the release variant without production signing secrets on CI.
+          bash scripts/run-gradle.sh :app:testReleaseUnitTest :app:assembleRelease
       - uses: actions/upload-artifact@v4
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
@@ -85,7 +86,7 @@ jobs:
           trap 'rm -f "$KEYSTORE_PATH"' EXIT
           bash scripts/prepare-release-keystore.sh "$KEYSTORE_PATH"
           unset KEYSTORE_BASE64
-          bash scripts/run-gradle.sh testReleaseUnitTest assembleRelease
+          bash scripts/run-gradle.sh :app:testReleaseUnitTest :app:assembleRelease
           apk=app/build/outputs/apk/release/app-release.apk
           test -s "$apk"
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n1)
