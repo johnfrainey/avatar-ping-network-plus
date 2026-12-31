@@ -40,7 +40,11 @@ func TestVlessRelayTraffic(t *testing.T) {
 	defer target.Close()
 
 	serverPort := localPort(t)
-	serverJSON := fmt.Sprintf(`{"log":{"loglevel":"none"},"inbounds":[{"listen":"127.0.0.1","port":%d,"protocol":"vless","settings":{"users":[{"id":%q}],"decryption":"none"},"streamSettings":{"network":"raw","security":"none"}}],"outbounds":[{"protocol":"freedom"}]}`, serverPort, fixtureID)
+	// Current Xray freedom blocks private destinations for remote-proxy
+	// inbounds by default. Permit only the ephemeral synthetic HTTP target,
+	// never other local addresses or ports; production config is unchanged.
+	targetPort := target.Listener.Addr().(*net.TCPAddr).Port
+	serverJSON := fmt.Sprintf(`{"log":{"loglevel":"debug"},"inbounds":[{"listen":"127.0.0.1","port":%d,"protocol":"vless","settings":{"users":[{"id":%q}],"decryption":"none"},"streamSettings":{"network":"raw","security":"none"}}],"outbounds":[{"protocol":"freedom","settings":{"firewall":[{"action":"allow","ip":["127.0.0.1/32"],"port":"%d","network":"tcp"}]}}]}`, serverPort, fixtureID, targetPort)
 	server := NewController(nil)
 	if err := server.Start(serverJSON); err != nil {
 		t.Fatal("start local VLESS server:", err)
@@ -48,7 +52,7 @@ func TestVlessRelayTraffic(t *testing.T) {
 	defer server.Stop()
 
 	socksPort := localPort(t)
-	clientJSON := fmt.Sprintf(`{"log":{"loglevel":"none"},"stats":{},"policy":{"system":{"statsOutboundUplink":true,"statsOutboundDownlink":true}},"inbounds":[{"listen":"127.0.0.1","port":%d,"protocol":"socks","settings":{"auth":"noauth","udp":true,"ip":"127.0.0.1"}}],"outbounds":[{"tag":"proxy","protocol":"vless","settings":{"address":"127.0.0.1","port":%d,"id":%q,"encryption":"none"},"streamSettings":{"network":"raw","security":"none"}}]}`, socksPort, serverPort, fixtureID)
+	clientJSON := fmt.Sprintf(`{"log":{"loglevel":"debug"},"stats":{},"policy":{"system":{"statsOutboundUplink":true,"statsOutboundDownlink":true}},"inbounds":[{"listen":"127.0.0.1","port":%d,"protocol":"socks","settings":{"auth":"noauth","udp":true,"ip":"127.0.0.1"}}],"outbounds":[{"tag":"proxy","protocol":"vless","settings":{"address":"127.0.0.1","port":%d,"id":%q,"encryption":"none"},"streamSettings":{"network":"raw","security":"none"}}]}`, socksPort, serverPort, fixtureID)
 	if dir := os.Getenv("XRAY_CONFIG_TEST_DIR"); dir != "" {
 		raw, err := os.ReadFile(filepath.Join(dir, "vless.json"))
 		if err != nil {
@@ -58,6 +62,8 @@ func TestVlessRelayTraffic(t *testing.T) {
 		if err := json.Unmarshal(raw, &config); err != nil {
 			t.Fatal(err)
 		}
+		// This is synthetic loopback traffic; enable logs only in this fixture.
+		config["log"] = map[string]any{"loglevel": "debug"}
 		in := config["inbounds"].([]any)[0].(map[string]any)
 		in["port"] = socksPort
 		out := config["outbounds"].([]any)[0].(map[string]any)
