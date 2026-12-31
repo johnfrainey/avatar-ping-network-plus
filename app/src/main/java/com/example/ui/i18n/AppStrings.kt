@@ -359,6 +359,8 @@ fun stringsFor(language: AppLanguage): AppStrings = when (language) {
 fun AppStrings.vpnFailureMessage(reason: VpnFailure): String =
     if (language == AppLanguage.PERSIAN) when (reason) {
         VpnFailure.SERVER_NOT_FOUND -> "سرور انتخاب‌شده در دسترس نیست؛ دوباره انتخاب کنید."
+        VpnFailure.NETWORK -> "شبکهٔ اصلی گوشی در دسترس نیست؛ وای‌فای یا اینترنت همراه را بررسی کنید."
+        VpnFailure.ENDPOINT_DNS -> "آدرس سرور روی شبکهٔ اصلی ترجمه نشد؛ سرور یا شبکهٔ دیگری را امتحان کنید."
         VpnFailure.CONFIGURATION -> "کانفیگ با هستهٔ انتخاب‌شده سازگار نیست. سرور یا هستهٔ دیگری را امتحان کنید."
         VpnFailure.TUN -> "ایجاد رابط VPN اندروید ناموفق بود. مجوز VPN را بررسی کنید."
         VpnFailure.CORE_START -> "راه‌اندازی هستهٔ VPN ناموفق بود. سرور یا هستهٔ دیگری را امتحان کنید."
@@ -366,6 +368,8 @@ fun AppStrings.vpnFailureMessage(reason: VpnFailure): String =
         VpnFailure.SERVICE -> "سرویس VPN اجرا نشد. دوباره امتحان کنید."
     } else when (reason) {
         VpnFailure.SERVER_NOT_FOUND -> "Selected server unavailable. Select it again."
+        VpnFailure.NETWORK -> "No underlying network is available. Check Wi-Fi or mobile data."
+        VpnFailure.ENDPOINT_DNS -> "The proxy endpoint could not be resolved on the underlying network."
         VpnFailure.CONFIGURATION -> "Configuration incompatible with the selected core. Try another server or core."
         VpnFailure.TUN -> "Android VPN interface could not be established. Check VPN permissions."
         VpnFailure.CORE_START -> "VPN core failed to start. Try another server or core."

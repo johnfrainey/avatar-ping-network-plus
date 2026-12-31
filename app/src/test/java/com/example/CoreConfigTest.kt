@@ -91,4 +91,23 @@ class CoreConfigTest {
         assertEquals(443, outbound.getInt("server_port"))
         assertEquals("/ws", outbound.getJSONObject("transport").getString("path"))
     }
+
+    @Test
+    fun underlyingEndpointResolutionPreservesTlsAndWebSocketHostname() {
+        val profile = server("vless://$id@$host:443?type=ws&security=tls&path=%2Fws", "VLESS")
+        val address = "192.0.2.42"
+        val xrayJson = JSONObject(CoreConfig.xray(profile, 10808, address))
+        val xrayOut = xrayJson.getJSONArray("outbounds").getJSONObject(0)
+        assertEquals(address, xrayOut.getJSONObject("settings").getString("address"))
+        val stream = xrayOut.getJSONObject("streamSettings")
+        assertEquals(host, stream.getJSONObject("tlsSettings").getString("serverName"))
+        assertEquals(host, stream.getJSONObject("wsSettings").getString("host"))
+        assertEquals("proxy", xrayOut.getString("tag"))
+        assertTrue(xrayJson.getJSONObject("policy").getJSONObject("system").getBoolean("statsOutboundUplink"))
+        assertTrue(xrayJson.getJSONObject("policy").getJSONObject("system").getBoolean("statsOutboundDownlink"))
+        val singOut = JSONObject(CoreConfig.sing(profile, address)).getJSONArray("outbounds").getJSONObject(0)
+        assertEquals(address, singOut.getString("server"))
+        assertEquals(host, singOut.getJSONObject("tls").getString("server_name"))
+        assertEquals(host, singOut.getJSONObject("transport").getJSONObject("headers").getString("Host"))
+    }
 }

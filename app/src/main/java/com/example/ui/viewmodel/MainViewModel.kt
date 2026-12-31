@@ -84,6 +84,8 @@ class MainViewModel(
     private val vpnCoreEngine: VpnCoreEngine,
 ) : ViewModel() {
 
+    // Keep the one-second telemetry stream separate from server filtering and sorting.
+    val traffic = vpnCoreEngine.traffic
     private val localFilter = MutableStateFlow(LocalFilterState())
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()

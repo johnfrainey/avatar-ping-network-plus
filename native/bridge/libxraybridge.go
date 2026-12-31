@@ -67,8 +67,9 @@ func InitEnv(assetDir string, xudpBaseKey string) error {
 	return initErr
 }
 
-// RegisterSocketProtector binds Android VpnService.protect(fd) to all Xray outbound
-// and listener sockets. Call before starting the Xray instance.
+// RegisterSocketProtector binds Android VpnService.protect(fd) to all Xray
+// outbound sockets. The loopback SOCKS TCP/UDP listeners must remain local.
+// Call before starting the Xray instance.
 func RegisterSocketProtector(protector SocketProtector) error {
 	protectorMu.Lock()
 	activeProtect = protector
@@ -97,10 +98,8 @@ func RegisterSocketProtector(protector SocketProtector) error {
 			controllerErr = fmt.Errorf("register dialer controller: %w", err)
 			return
 		}
-		if err := internet.RegisterListenerController(protectFn); err != nil {
-			controllerErr = fmt.Errorf("register listener controller: %w", err)
-			return
-		}
+		// The SOCKS listener and its UDP associations are local loopback endpoints.
+		// Do not bind or protect these listeners to the physical network.
 	})
 	return controllerErr
 }
@@ -204,6 +203,27 @@ func (c *Controller) IsRunning() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.instance != nil
+}
+
+// TrafficTotals exposes cumulative counters without resetting them or logging
+// connection details. Values are bytes from this instance's proxy outbound.
+type TrafficTotals struct {
+	Upload   int64
+	Download int64
+}
+
+func (c *Controller) TrafficTotals() (*TrafficTotals, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.instance == nil || c.instance.Stats == nil {
+		return nil, errors.New("traffic counters unavailable")
+	}
+	up := c.instance.Stats.GetCounter("outbound>>>proxy>>>traffic>>>uplink")
+	down := c.instance.Stats.GetCounter("outbound>>>proxy>>>traffic>>>downlink")
+	if up == nil || down == nil {
+		return nil, errors.New("traffic counters unavailable")
+	}
+	return &TrafficTotals{Upload: up.Value(), Download: down.Value()}, nil
 }
 
 // MeasureActiveDelay performs a real HTTP HEAD/GET probe through the currently running

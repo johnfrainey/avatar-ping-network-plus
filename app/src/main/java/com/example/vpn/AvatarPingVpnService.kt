@@ -24,6 +24,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URL
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -36,13 +41,15 @@ class AvatarPingVpnService : VpnService() {
     private val generation = AtomicInteger()
     private val lock = Any()
     private var tun: ParcelFileDescriptor? = null
+    @Volatile private var upstreamNetwork: Network? = null
     private val container get() = (application as AvatarPingApp).container
     private val engine get() = container.vpnCoreEngine
     private val connectivity get() = requireNotNull(getSystemService(ConnectivityManager::class.java))
     private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { engine.networkChanged() }
-        override fun onLost(network: Network) { engine.networkChanged() }
-        override fun onLinkPropertiesChanged(network: Network, properties: android.net.LinkProperties) { engine.networkChanged() }
+        override fun onAvailable(network: Network) { refreshUnderlyingNetwork() }
+        override fun onLost(network: Network) { refreshUnderlyingNetwork() }
+        override fun onLinkPropertiesChanged(network: Network, properties: android.net.LinkProperties) { refreshUnderlyingNetwork() }
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) { refreshUnderlyingNetwork() }
     }
 
     override fun onCreate() {
@@ -77,22 +84,34 @@ class AvatarPingVpnService : VpnService() {
             val server = try { container.database.appDao().getServerById(id) } catch (_: Exception) { null }
             val preferences = try { container.preferencesRepository.preferencesFlow.first() } catch (_: Exception) { null }
             val core = preferences?.core
+            // Resolve the proxy endpoint using a non-VPN Android Network, before
+            // the VPN's DNS and default routes can recursively capture this lookup.
+            val physical = findUnderlyingNetwork()
+            val endpoint = if (server != null && physical != null) runCatching {
+                physical.getAllByName(server.host.trim('[', ']'))
+                    .firstOrNull { !it.isAnyLocalAddress && !it.isLoopbackAddress }?.hostAddress?.substringBefore('%')
+            }.getOrNull() else null
             synchronized(lock) {
                 if (ticket != generation.get()) return@synchronized
                 engine.stop()
                 runCatching { tun?.close() }; tun = null
-                if (server == null || preferences == null || core == null || !engine.isCoreAvailable(core)) {
+                if (server == null || preferences == null || core == null || physical == null ||
+                    endpoint.isNullOrBlank() || !engine.isCoreAvailable(core)) {
                     when {
                         server == null -> engine.reportFailure(VpnFailure.SERVER_NOT_FOUND)
                         core == null -> engine.reportFailure(VpnFailure.SERVICE)
+                        physical == null -> engine.reportFailure(VpnFailure.NETWORK)
+                        endpoint.isNullOrBlank() -> engine.reportFailure(VpnFailure.ENDPOINT_DNS)
                         else -> engine.reportUnavailable()
                     }
                     stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
                     return@synchronized
                 }
                 engine.beginConnection()
+                upstreamNetwork = physical
                 try {
                     val builder = Builder().setSession(getString(R.string.app_name)).setMtu(1500)
+                        .setUnderlyingNetworks(arrayOf(physical))
                         .addAddress("10.8.0.2", 24).addRoute("0.0.0.0", 0)
                         .addAddress("fd00:8::2", 64).addRoute("::", 0)
                     require(preferences.dns.valid() && preferences.routing.valid())
@@ -113,10 +132,18 @@ class AvatarPingVpnService : VpnService() {
                         require(routing.mode != RoutingMode.ONLY_SELECTED || applied > 0)
                     }
                     tun = builder.establish() ?: error("VPN permission unavailable")
-                    engine.start(server, tun!!.fd, this@AvatarPingVpnService, core)
+                    engine.start(server, endpoint, tun!!.fd, this@AvatarPingVpnService, core)
                     if (engine.status.value !is VpnConnectionStatus.Connected) {
                         runCatching { tun?.close() }; tun = null
                         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+                    } else {
+                        startSessionSampling(ticket)
+                        val appRouted = when (routing.mode) {
+                            RoutingMode.ALL -> true
+                            RoutingMode.ONLY_SELECTED -> packageName in routing.packages
+                            RoutingMode.BYPASS_SELECTED -> packageName !in routing.packages
+                        }
+                        verifyTunnel(ticket, appRouted)
                     }
                 } catch (_: Exception) {
                     runCatching { tun?.close() }; tun = null
@@ -127,6 +154,118 @@ class AvatarPingVpnService : VpnService() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun isUnderlyingNetwork(network: Network): Boolean =
+        connectivity.getNetworkCapabilities(network)?.let {
+            it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        } == true
+
+    /** Never use the VPN itself as the upstream network or endpoint resolver. */
+    private fun findUnderlyingNetwork(): Network? {
+        connectivity.activeNetwork?.takeIf(::isUnderlyingNetwork)?.let { return it }
+        upstreamNetwork?.takeIf(::isUnderlyingNetwork)?.let { return it }
+        return connectivity.allNetworks.filter(::isUnderlyingNetwork).maxByOrNull {
+            if (connectivity.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) 1 else 0
+        }
+    }
+
+    private fun refreshUnderlyingNetwork() {
+        val next = findUnderlyingNetwork()
+        if ((upstreamNetwork != null || engine.status.value is VpnConnectionStatus.Connected) && next != upstreamNetwork) {
+            upstreamNetwork = next
+            runCatching { setUnderlyingNetworks(next?.let { arrayOf(it) }) }
+        }
+        engine.networkChanged()
+    }
+
+    /**
+     * Core outbound sockets alone are protected from routing recursively into
+     * our VPN. Binding the duplicate descriptor selects the same physical
+     * network used for endpoint resolution. The original FD remains Go-owned.
+     */
+    fun protectOutboundSocket(fd: Int): Boolean {
+        val network = upstreamNetwork?.takeIf(::isUnderlyingNetwork) ?: findUnderlyingNetwork() ?: return false
+        if (!protect(fd)) return false
+        // On Android builds which reject explicit binding, keep the socket
+        // protected; it still uses the system's non-VPN network.
+        runCatching {
+            ParcelFileDescriptor.fromFd(fd).use { duplicate ->
+                network.bindSocket(duplicate.fileDescriptor)
+            }
+        }
+        return protect(fd)
+    }
+
+    private fun startSessionSampling(ticket: Int) {
+        scope.launch {
+            while (isActive && ticket == generation.get() && engine.status.value is VpnConnectionStatus.Connected) {
+                synchronized(lock) {
+                    if (ticket == generation.get()) engine.sampleTraffic()
+                }
+                delay(1000)
+            }
+        }
+    }
+
+    /**
+     * An HTTPS response is checked through an explicitly VPN-transport Network,
+     * not via an unprotected fallback or by just reaching the server's TCP port.
+     * Split-tunnel exclusions are respected; no protected/direct probe is made.
+     */
+    private fun verifyTunnel(ticket: Int, appRouted: Boolean) {
+        scope.launch {
+            var check = NetworkCheck.NOT_TESTED
+            if (appRouted) {
+                val vpn = awaitVpnNetwork(ticket)
+                if (vpn != null) {
+                    check = if (probeVpn(vpn)) NetworkCheck.VERIFIED else NetworkCheck.NO_RESPONSE
+                } else if (ticket == generation.get()) {
+                    check = NetworkCheck.NO_RESPONSE
+                }
+            }
+            synchronized(lock) {
+                if (ticket == generation.get()) engine.setNetworkCheck(check)
+            }
+        }
+    }
+
+    private suspend fun awaitVpnNetwork(ticket: Int): Network? {
+        repeat(12) {
+            if (ticket != generation.get()) return null
+            val active = connectivity.activeNetwork
+            if (active != null && connectivity.getNetworkCapabilities(active)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return active
+            // Android may not promote a newly created VPN to the active network
+            // immediately. Only an actual visible VPN network is acceptable.
+            val vpn = connectivity.allNetworks.firstOrNull {
+                connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }
+            if (vpn != null) return vpn
+            delay(500)
+        }
+        return null
+    }
+
+    private fun probeVpn(network: Network): Boolean {
+        fun request(url: String, expected: Int): Boolean = runCatching {
+            val connection = network.openConnection(URL(url), Proxy.NO_PROXY) as HttpURLConnection
+            try {
+                connection.connectTimeout = 5000
+                connection.readTimeout = 5000
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+                connection.requestMethod = "GET"
+                connection.setRequestProperty("Connection", "close")
+                connection.responseCode == expected
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(false)
+        // Alternate independently operated HTTPS endpoints reduce false negatives.
+        return request("https://www.gstatic.com/generate_204", 204) ||
+            request("https://www.cloudflare.com/cdn-cgi/trace", 200)
     }
 
     /** Network metadata is supplied to sing-box for routing and handover. */
@@ -161,7 +300,9 @@ class AvatarPingVpnService : VpnService() {
                     .put("DNS", JSONArray(links.dnsServers.mapNotNull { it.hostAddress }))
                     .put("Gateway", JSONArray(links.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway?.hostAddress }))
                 Triple(info, caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED), isMetered)
-            }.sortedByDescending { it.second }
+            }.sortedWith(compareByDescending<Triple<JSONObject, Boolean, Boolean>> {
+                it.first.getString("Name") == upstreamNetwork?.let(connectivity::getLinkProperties)?.interfaceName
+            }.thenByDescending { it.second })
             networks.forEach { interfaces.put(it.first) }
             networks.firstOrNull()?.let {
                 defaultName = it.first.getString("Name")
@@ -178,6 +319,7 @@ class AvatarPingVpnService : VpnService() {
         synchronized(lock) {
             engine.stop()
             runCatching { tun?.close() }; tun = null
+            upstreamNetwork = null
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

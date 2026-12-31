@@ -76,11 +76,14 @@ import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberBg
 import com.example.ui.viewmodel.MainUiState
 import com.example.vpn.VpnConnectionStatus
+import com.example.vpn.SessionTraffic
+import com.example.vpn.NetworkCheck
 import com.example.ui.i18n.vpnFailureMessage
 
 @Composable
 fun HomeScreen(
     uiState: MainUiState,
+    traffic: SessionTraffic = SessionTraffic(),
     onConnectClick: () -> Unit,
     onUpdateClick: () -> Unit,
     onOpenServers: () -> Unit,
@@ -96,13 +99,22 @@ fun HomeScreen(
         is VpnConnectionStatus.NotInstalled -> strings.statusNotInstalled
         is VpnConnectionStatus.Disconnected -> strings.statusDisconnected
         is VpnConnectionStatus.Connecting -> strings.statusConnecting
-        is VpnConnectionStatus.Connected -> strings.statusConnected
+        is VpnConnectionStatus.Connected -> when (traffic.networkCheck) {
+            NetworkCheck.VERIFIED -> strings.statusConnected
+            NetworkCheck.CHECKING -> if (strings.language == AppLanguage.PERSIAN) "بررسی اینترنت" else "Checking internet"
+            NetworkCheck.NO_RESPONSE -> if (strings.language == AppLanguage.PERSIAN) "اینترنت تأیید نشد" else "Internet not verified"
+            NetworkCheck.NOT_TESTED -> if (strings.language == AppLanguage.PERSIAN) "تونل فعال" else "Tunnel active"
+        }
         is VpnConnectionStatus.Error -> strings.statusError
     }
 
     val statusAccent = when (uiState.vpnStatus) {
         is VpnConnectionStatus.NotInstalled -> WarningAmber
-        is VpnConnectionStatus.Connected -> CyanPrimary
+        is VpnConnectionStatus.Connected -> when (traffic.networkCheck) {
+            NetworkCheck.VERIFIED -> CyanPrimary
+            NetworkCheck.NO_RESPONSE -> WarningAmber
+            else -> IndigoSecondary
+        }
         is VpnConnectionStatus.Connecting -> IndigoSecondary
         is VpnConnectionStatus.Error -> MaterialTheme.colorScheme.error
         is VpnConnectionStatus.Disconnected -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -208,9 +220,9 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Large tactical Connect orb with animated radar rings
+            // Compact tactical Connect orb with animated radar rings
             RadarPowerOrb(
                 accentColor = statusAccent,
                 isSyncing = uiState.isSyncing,
@@ -245,7 +257,7 @@ fun HomeScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Sync error banner (keeps cached data)
             uiState.preferences.lastSyncError?.let { errorCode ->
@@ -393,6 +405,20 @@ fun HomeScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Session metrics are sourced exclusively from the selected native core.
+            SessionTrafficPanel(traffic)
+            if (uiState.vpnStatus is VpnConnectionStatus.Connected && traffic.networkCheck == NetworkCheck.NO_RESPONSE) {
+                Text(
+                    text = if (strings.language == AppLanguage.PERSIAN)
+                        "تونل فعال است، اما پاسخ HTTPS از داخل VPN دریافت نشد. سرور دیگر را امتحان کنید."
+                    else "Tunnel is active, but the HTTPS check through VPN did not respond. Try another server.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarningAmber,
+                    modifier = Modifier.padding(top = 10.dp).testTag("vpn_network_check_warning"),
+                )
+            }
             Spacer(modifier = Modifier.height(12.dp))
 
             // Telemetry summary row (Last update + cached counts)
@@ -546,7 +572,7 @@ private fun RadarPowerOrb(
     )
 
     Box(
-        modifier = Modifier.size(210.dp),
+        modifier = Modifier.size(168.dp),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -593,7 +619,7 @@ private fun RadarPowerOrb(
 
         Surface(
             modifier = Modifier
-                .size(116.dp)
+                .size(106.dp)
                 .clip(CircleShape)
                 .testTag("connect_power_button")
                 .clickable(onClick = onClick),

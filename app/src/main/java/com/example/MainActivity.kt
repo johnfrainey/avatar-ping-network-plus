@@ -328,13 +328,17 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
 
                     Box(modifier = Modifier.fillMaxSize()) {
                         when (currentDestination) {
-                            AppDestination.HOME -> HomeScreen(
+                            AppDestination.HOME -> {
+                                val traffic by viewModel.traffic.collectAsStateWithLifecycle()
+                                HomeScreen(
                                 uiState = uiState,
+                                traffic = traffic,
                                 onConnectClick = triggerVpnCheckAndStart,
                                 onUpdateClick = viewModel::syncAll,
                                 onOpenServers = { currentDestination = AppDestination.SERVERS },
                                 onTestSelectedServer = viewModel::testSingleServer,
-                            )
+                                )
+                            }
 
                             AppDestination.SERVERS -> ServersScreen(
                                 uiState = uiState,
