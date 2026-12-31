@@ -75,6 +75,7 @@ import com.example.ui.viewmodel.AppDestination
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.UiEvent
 import com.example.vpn.AvatarPingVpnService
+import com.example.vpn.VpnConnectionStatus
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -128,9 +129,6 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
                 putExtra(AvatarPingVpnService.EXTRA_SERVER_ID, serverId)
             }
             ContextCompat.startForegroundService(context, serviceIntent)
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar(strings.vpnNotInstalledToast)
-            }
         }
     }
 
@@ -163,7 +161,12 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
 
     val triggerVpnCheckAndStart: () -> Unit = {
         val selected = uiState.selectedServer
-        if (selected == null) {
+        if (uiState.vpnStatus is VpnConnectionStatus.Connected ||
+            uiState.vpnStatus is VpnConnectionStatus.Connecting) {
+            context.startService(Intent(context, AvatarPingVpnService::class.java).apply {
+                action = AvatarPingVpnService.ACTION_STOP
+            })
+        } else if (selected == null) {
             coroutineScope.launch {
                 snackbarHostState.showSnackbar(strings.selectServerFirstToast)
             }
@@ -347,6 +350,7 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
                                 uiState = uiState,
                                 onLanguageChange = viewModel::setLanguage,
                                 onAutoUpdateChange = viewModel::setAutoUpdateOnLaunch,
+                                onCoreChange = viewModel::setCore,
                             )
                         }
                     }

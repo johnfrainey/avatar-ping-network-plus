@@ -52,7 +52,7 @@ data class SubscriptionSourceEntity(
     ],
     indices = [
         Index(value = ["sourceId"]),
-        Index(value = ["fingerprint"], unique = true),
+        Index(value = ["sourceId", "fingerprint"], unique = true),
     ],
 )
 data class ServerConfigEntity(

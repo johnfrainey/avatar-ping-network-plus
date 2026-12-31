@@ -88,6 +88,8 @@ fun HomeScreen(
 ) {
     val strings = LocalAppStrings.current
     val activeSourcesCount = uiState.sources.count { it.enabled }
+    val buttonLabel = if (uiState.vpnStatus is VpnConnectionStatus.Connected ||
+        uiState.vpnStatus is VpnConnectionStatus.Connecting) strings.disconnectButtonLabel else strings.connectButtonLabel
 
     val statusText = when (uiState.vpnStatus) {
         is VpnConnectionStatus.NotInstalled -> strings.statusNotInstalled
@@ -211,25 +213,27 @@ fun HomeScreen(
             RadarPowerOrb(
                 accentColor = statusAccent,
                 isSyncing = uiState.isSyncing,
-                buttonContentDescription = strings.connectButtonLabel,
+                buttonContentDescription = buttonLabel,
                 onClick = onConnectClick,
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = strings.connectButtonLabel,
+                text = buttonLabel,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = strings.coreNotInstalledHint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
+            if (uiState.vpnStatus is VpnConnectionStatus.NotInstalled) {
+                Text(
+                    text = strings.coreNotInstalledHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -332,7 +336,7 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "${selected.host}:${selected.port}",
+                                    text = "••••••",
                                     style = MonoCaptionStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

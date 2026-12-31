@@ -232,6 +232,10 @@ class MainViewModel(
         }
     }
 
+    fun setCore(core: com.example.vpn.CoreType) {
+        viewModelScope.launch { repository.setCore(core) }
+    }
+
     fun setAutoUpdateOnLaunch(enabled: Boolean) {
         viewModelScope.launch {
             repository.setAutoUpdateOnLaunch(enabled)

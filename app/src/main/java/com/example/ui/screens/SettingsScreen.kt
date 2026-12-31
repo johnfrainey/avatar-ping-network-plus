@@ -52,6 +52,7 @@ fun SettingsScreen(
     uiState: MainUiState,
     onLanguageChange: (AppLanguage) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
+    onCoreChange: (com.example.vpn.CoreType) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -127,35 +128,16 @@ fun SettingsScreen(
                 }
             }
 
-            // VPN Core Architecture card
-            SettingsCard(
-                icon = Icons.Rounded.Code,
-                title = strings.engineSection,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = strings.engineName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = strings.engineStateValue,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = WarningAmber,
+            SettingsCard(icon = Icons.Rounded.Code, title = strings.engineSection) {
+                com.example.vpn.CoreType.entries.forEach { core ->
+                    LanguageOptionRow(
+                        label = if (core == com.example.vpn.CoreType.XRAY) "Xray" else "sing-box",
+                        selected = uiState.preferences.core == core,
+                        testTag = "core_${core.name}",
+                        onClick = { onCoreChange(core) },
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = strings.engineReadmeHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-
             // Privacy card
             SettingsCard(
                 icon = Icons.Rounded.Security,

@@ -17,6 +17,7 @@ import com.example.data.remote.FetchResult
 import com.example.data.remote.SubscriptionFetcher
 import com.example.data.remote.UrlValidator
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -48,7 +49,8 @@ class VpnDataRepository(
     private val syncMutex = Mutex()
 
     val sourcesFlow: Flow<List<SubscriptionSourceEntity>> = dao.observeAllSources()
-    val enabledServersFlow: Flow<List<ServerConfigEntity>> = dao.observeEnabledServers()
+    val enabledServersFlow: Flow<List<ServerConfigEntity>> =
+        dao.observeEnabledServers().map { servers -> servers.distinctBy { it.fingerprint } }
     val preferencesFlow: Flow<UserPreferences> = preferences.preferencesFlow
 
     /**
@@ -68,8 +70,9 @@ class VpnDataRepository(
         var manifestSuccess = false
         var manifestError: String? = null
 
-        val manifestResult = fetcher.fetchSourcesManifest(sourcesUrl)
+        val manifestResult = if (sourcesUrl.isBlank()) null else fetcher.fetchSourcesManifest(sourcesUrl)
         when (manifestResult) {
+            null -> Unit
             is FetchResult.Failure -> {
                 manifestSuccess = false
                 manifestError = when (manifestResult.errorCode) {
@@ -105,6 +108,8 @@ class VpnDataRepository(
                     val displayName = item.name.trim().ifEmpty { normalizedUrl }
                     val existing = existingByUrl[normalizedUrl]
                     if (existing == null) {
+                        // A locally added source owns its URL and must never be changed by remote sync.
+                        if (dao.getSourceByUrl(normalizedUrl) != null) return@forEach
                         dao.insertSource(
                             SubscriptionSourceEntity(
                                 name = displayName,
@@ -151,6 +156,11 @@ class VpnDataRepository(
 
                 is FetchResult.Success -> {
                     val parsed = SubscriptionParser.parseSubscription(fetch.data)
+                    if (parsed.isEmpty()) {
+                        failedCount++
+                        dao.updateSourceSyncMeta(source.id, source.serverCount, source.lastUpdatedMillis, "INVALID_SUBSCRIPTION")
+                        return@forEach
+                    }
                     val entities = SubscriptionParser.toEntities(source.id, parsed).map { entity ->
                         val prev = previousLatencies[entity.fingerprint]
                         if (prev != null) {
@@ -216,6 +226,10 @@ class VpnDataRepository(
 
             is FetchResult.Success -> {
                 val parsed = SubscriptionParser.parseSubscription(fetch.data)
+                if (parsed.isEmpty()) {
+                    dao.updateSourceSyncMeta(source.id, source.serverCount, source.lastUpdatedMillis, "INVALID_SUBSCRIPTION")
+                    return false
+                }
                 val entities = SubscriptionParser.toEntities(source.id, parsed).map { entity ->
                     val prev = previousLatencies[entity.fingerprint]
                     if (prev != null) {
@@ -244,13 +258,7 @@ class VpnDataRepository(
         if (existing != null) {
             return AddSourceResult.DuplicateUrl
         }
-        val cleanName = name.trim().ifEmpty {
-            try {
-                java.net.URI(trimmedUrl).host ?: "Local Source"
-            } catch (_: Exception) {
-                "Local Source"
-            }
-        }
+        val cleanName = name.trim().ifEmpty { "Local Source" }
         val id = dao.insertSource(
             SubscriptionSourceEntity(
                 name = cleanName,
@@ -259,7 +267,7 @@ class VpnDataRepository(
                 enabled = true,
             ),
         )
-        return AddSourceResult.Added(id)
+        return if (id == -1L) AddSourceResult.DuplicateUrl else AddSourceResult.Added(id)
     }
 
     suspend fun toggleSourceEnabled(sourceId: Long, enabled: Boolean) {
@@ -280,6 +288,8 @@ class VpnDataRepository(
     suspend fun setLanguage(language: AppLanguage) {
         preferences.setLanguage(language)
     }
+
+    suspend fun setCore(core: com.example.vpn.CoreType) { preferences.setCore(core) }
 
     suspend fun setAutoUpdateOnLaunch(enabled: Boolean) {
         preferences.setAutoUpdateOnLaunch(enabled)

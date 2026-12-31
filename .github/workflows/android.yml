@@ -1,0 +1,133 @@
+name: Android native build
+
+on:
+  push:
+    branches: [main, 'fix/**']
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      VPN_SOURCES_URL: ${{ github.event_name != 'pull_request' && secrets.VPN_SOURCES_URL || '' }}
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.0.13004108
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test signing preflight
+        run: bash scripts/test-release-keystore.sh
+      - name: Validate release signing credentials
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          export KEYSTORE_PATH="$RUNNER_TEMP/release-preflight.jks"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          bash scripts/prepare-release-keystore.sh "$KEYSTORE_PATH"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.0'
+          cache-dependency-path: native/bridge/go.sum
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-37.0 ndk;28.0.13004108'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        id: native-cache
+        with:
+          path: |
+            app/libs/nativebridge.aar
+            app/src/main/jniLibs
+          key: native-${{ runner.os }}-ndk28-go127-${{ hashFiles('native/bridge/**', 'scripts/build-bridge.sh', 'scripts/build-hev.sh') }}
+      - name: Build native cores and TUN bridge
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        run: |
+          bash scripts/build-bridge.sh
+          bash scripts/build-hev.sh
+      - name: Verify native libraries
+        run: bash scripts/verify-native.sh
+      - name: Test and build preview
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          bash scripts/run-gradle.sh assembleDebug
+          bash scripts/run-gradle.sh testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        with:
+          name: avatar-ping-native-preview
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Sign release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          export KEY_ALIAS="${KEY_ALIAS:-upload}"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          bash scripts/prepare-release-keystore.sh "$KEYSTORE_PATH"
+          unset KEYSTORE_BASE64
+          bash scripts/run-gradle.sh testReleaseUnitTest assembleRelease
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n1)
+          test -x "$signer"
+          "$signer" verify --verbose "$apk"
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: avatar-ping-signed-release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.0'
+          cache-dependency-path: native/bridge/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: avatar-ping-signed-release
+          path: release
+      - name: Prepare corresponding source
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source/native/bridge"
+          go mod vendor
+          cd "$RUNNER_TEMP/source"
+          git clone --depth 1 --branch 2.7.5 --recursive https://github.com/heiher/hev-socks5-tunnel.git third-party/hev-socks5-tunnel
+          find third-party -name .git -type d -prune -exec rm -rf {} +
+          tar -czf "$GITHUB_WORKSPACE/release/corresponding-source.tar.gz" .
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/app-release.apk release/corresponding-source.tar.gz \
+            --title "Avatar Ping Free VPN $GITHUB_REF_NAME" --notes "Signed Android release. Corresponding source and build scripts are attached."

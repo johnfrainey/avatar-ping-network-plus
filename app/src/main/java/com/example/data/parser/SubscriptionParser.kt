@@ -57,7 +57,7 @@ object SubscriptionParser {
                 sourceId = sourceId,
                 fingerprint = item.fingerprint,
                 protocol = item.protocol.name,
-                remark = item.remark,
+                remark = if (item.remark.contains("://") || item.remark.contains("www.", ignoreCase = true) || item.remark.contains(item.host, ignoreCase = true)) "Server" else item.remark,
                 host = item.host,
                 port = item.port,
                 locationCode = item.location.code,
@@ -103,12 +103,8 @@ object SubscriptionParser {
         val host = (map["add"] as? String)?.trim()?.trim('[', ']')?.takeIf { isValidHost(it) } ?: return null
         val port = parsePortValue(map["port"]) ?: return null
         val uuid = (map["id"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val remark = ((map["ps"] as? String)?.trim()?.takeIf { it.isNotEmpty() }) ?: "$host:$port"
-        val net = (map["net"] as? String)?.trim()?.lowercase().orEmpty()
-        val path = (map["path"] as? String)?.trim().orEmpty()
-        val sni = (map["sni"] as? String)?.trim().orEmpty()
-
-        val fingerprint = sha256("vmess|${host.lowercase()}|$port|${uuid.lowercase()}|$net|$path|$sni")
+        val remark = ((map["ps"] as? String)?.trim()?.takeIf { it.isNotEmpty() }) ?: "Server"
+        val fingerprint = sha256("vmess|" + mapAdapter.toJson(map.filterKeys { it != "ps" }.toSortedMap()))
         val location = LocationResolver.resolveFromRemark(remark)
 
         return ParsedServerConfig(
@@ -140,16 +136,15 @@ object SubscriptionParser {
         if (userInfo.isEmpty()) return null
         val hostPort = splitHostPort(authority.substring(atIdx + 1)) ?: return null
 
-        val decodedRemark = safeUrlDecode(rawRemark).trim().ifEmpty { "${hostPort.first}:${hostPort.second}" }
+        val decodedRemark = safeUrlDecode(rawRemark).trim().ifEmpty { "Server" }
         val normalizedHost = hostPort.first.lowercase()
         val queryParams = parseQueryParams(query)
-        val type = queryParams["type"].orEmpty().lowercase()
-        val security = queryParams["security"].orEmpty().lowercase()
-        val sni = queryParams["sni"].orEmpty().lowercase()
-        val path = queryParams["path"].orEmpty()
+        val canonicalQuery = queryParams.toSortedMap().entries.joinToString("") { (key, value) ->
+            "${key.length}:$key${value.length}:$value"
+        }
 
         val fingerprint = sha256(
-            "${protocol.name.lowercase()}|$normalizedHost|${hostPort.second}|$userInfo|$type|$security|$sni|$path",
+            "${protocol.name.lowercase()}|$normalizedHost|${hostPort.second}|$userInfo|$canonicalQuery",
         )
         val location = LocationResolver.resolveFromRemark(decodedRemark)
 
@@ -169,15 +164,15 @@ object SubscriptionParser {
         val fragmentIdx = afterScheme.indexOf('#')
         val mainPart = if (fragmentIdx >= 0) afterScheme.substring(0, fragmentIdx) else afterScheme
         val rawRemark = if (fragmentIdx >= 0) afterScheme.substring(fragmentIdx + 1) else ""
-        val withoutQuery = mainPart.substringBefore('?').substringBefore('/')
+        val withoutQuery = mainPart.substringBefore('?')
 
         val parsedHostPortAndAuth: Triple<String, Int, String> = if (withoutQuery.contains('@')) {
             // SIP002: ss://userinfo@host:port
             val atIdx = withoutQuery.lastIndexOf('@')
             val rawUserInfo = withoutQuery.substring(0, atIdx)
             val decodedUserInfo = Base64Codec.decodeToStringOrNull(rawUserInfo) ?: safeUrlDecode(rawUserInfo)
-            val hostPort = splitHostPort(withoutQuery.substring(atIdx + 1)) ?: return null
-            if (decodedUserInfo.isBlank()) return null
+            val hostPort = splitHostPort(withoutQuery.substring(atIdx + 1).removeSuffix("/")) ?: return null
+            if (!decodedUserInfo.contains(':')) return null
             Triple(hostPort.first, hostPort.second, decodedUserInfo.trim())
         } else {
             // Legacy: ss://base64(method:password@host:port)
@@ -186,12 +181,12 @@ object SubscriptionParser {
             if (atIdx <= 0 || atIdx >= decoded.length - 1) return null
             val userInfo = decoded.substring(0, atIdx).trim()
             val hostPort = splitHostPort(decoded.substring(atIdx + 1)) ?: return null
-            if (userInfo.isBlank()) return null
+            if (!userInfo.contains(':')) return null
             Triple(hostPort.first, hostPort.second, userInfo)
         }
 
         val (host, port, auth) = parsedHostPortAndAuth
-        val decodedRemark = safeUrlDecode(rawRemark).trim().ifEmpty { "$host:$port" }
+        val decodedRemark = safeUrlDecode(rawRemark).trim().ifEmpty { "Server" }
         val fingerprint = sha256("ss|${host.lowercase()}|$port|$auth")
         val location = LocationResolver.resolveFromRemark(decodedRemark)
 

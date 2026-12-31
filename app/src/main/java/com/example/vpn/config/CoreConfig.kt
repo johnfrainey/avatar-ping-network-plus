@@ -1,0 +1,153 @@
+package com.example.vpn.config
+
+import com.example.data.local.ServerConfigEntity
+import com.example.data.parser.Base64Codec
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLDecoder
+
+/** Converts supported share links into engine-specific configurations. */
+object CoreConfig {
+    private fun obj(vararg pairs: Pair<String, Any?>) = JSONObject().apply {
+        pairs.forEach { (key, value) -> if (value != null) put(key, value) }
+    }
+    private fun arr(vararg values: Any) = JSONArray().apply { values.forEach { put(it) } }
+    private fun decode(s: String) = URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
+    private data class Profile(
+        val protocol: String, val host: String, val port: Int, val id: String,
+        val password: String = "", val options: Map<String, String> = emptyMap(),
+    )
+    private fun profile(server: ServerConfigEntity): Profile {
+        val raw = server.rawUri.substringBefore('#')
+        val scheme = raw.substringBefore("://").lowercase()
+        val body = raw.substringAfter("://")
+        if (scheme == "vmess") {
+            val json = JSONObject(Base64Codec.decodeToStringOrNull(body) ?: error("Invalid configuration"))
+            val opts = listOf("net", "type", "host", "path", "tls", "sni", "alpn", "fp", "aid", "scy")
+                .associateWith { json.optString(it, "") }
+            return Profile(scheme, server.host, server.port, json.getString("id"), options = opts)
+        }
+        val query = body.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {
+            decode(it.substringBefore('=')) to decode(it.substringAfter('=', ""))
+        }
+        val authority = body.substringBefore('?').removeSuffix("/")
+        if (scheme == "ss") {
+            require(query["plugin"].isNullOrEmpty()) { "Unsupported transport" }
+            val auth = if ('@' in authority) {
+                val s = authority.substringBeforeLast('@')
+                if (':' in s) decode(s) else Base64Codec.decodeToStringOrNull(s) ?: error("Invalid configuration")
+            } else {
+                val full = Base64Codec.decodeToStringOrNull(authority) ?: error("Invalid configuration")
+                full.substringBeforeLast('@')
+            }
+            require(':' in auth)
+            return Profile(scheme, server.host, server.port, auth.substringBefore(':'), auth.substringAfter(':'), query)
+        }
+        require(scheme == "vless" || scheme == "trojan")
+        require('@' in authority)
+        return Profile(scheme, server.host, server.port, decode(authority.substringBeforeLast('@')), options = query)
+    }
+
+    private fun validate(p: Profile) {
+        val o = p.options
+        require(p.host.isNotBlank() && p.port in 1..65535 && p.id.isNotBlank())
+        require(o["allowInsecure"] !in listOf("1", "true") && o["insecure"] !in listOf("1", "true"))
+        val transport = o["type"]?.takeIf { p.protocol != "vmess" } ?: o["net"].orEmpty()
+        require(transport in listOf("", "tcp", "raw", "ws", "grpc", "httpupgrade")) { "Unsupported transport" }
+        if (p.protocol == "vmess") require(o["type"].isNullOrEmpty() || o["type"] == "none")
+        val security = o["security"] ?: o["tls"].orEmpty()
+        require(security in listOf("", "none", "tls", "reality")) { "Unsupported security" }
+        if (security == "reality") require(!o["pbk"].isNullOrBlank() && !o["sni"].isNullOrBlank())
+        if (p.protocol == "vless") require(o["encryption"].isNullOrEmpty() || o["encryption"] == "none")
+    }
+
+    fun xray(server: ServerConfigEntity, socksPort: Int): String {
+        val p = profile(server)
+        validate(p)
+        val o = p.options
+        val protocol = if (p.protocol == "ss") "shadowsocks" else p.protocol
+        val settings = when (p.protocol) {
+            "vless", "vmess" -> {
+                val user = obj("id" to p.id)
+                if (p.protocol == "vless") {
+                    user.put("encryption", "none")
+                    o["flow"]?.takeIf { it.isNotBlank() }?.let { user.put("flow", it) }
+                } else {
+                    user.put("alterId", o["aid"]?.toIntOrNull() ?: 0)
+                    user.put("security", o["scy"]?.takeIf { it.isNotBlank() } ?: "auto")
+                }
+                obj("vnext" to arr(obj("address" to p.host, "port" to p.port, "users" to arr(user))))
+            }
+            "trojan" -> obj("servers" to arr(obj("address" to p.host, "port" to p.port, "password" to p.id)))
+            "ss" -> obj("servers" to arr(obj("address" to p.host, "port" to p.port, "method" to p.id, "password" to p.password)))
+            else -> error("Unsupported protocol")
+        }
+        val network = (if (p.protocol == "vmess") o["net"] else o["type"]).orEmpty().ifBlank { "tcp" }
+        val security = (o["security"] ?: o["tls"]).orEmpty().ifBlank { if (p.protocol == "trojan") "tls" else "none" }
+        val stream = obj("network" to if (network == "raw") "tcp" else network, "security" to security)
+        if (security == "tls") stream.put("tlsSettings", obj(
+            "serverName" to (o["sni"]?.takeIf { it.isNotBlank() } ?: p.host),
+            "fingerprint" to o["fp"]?.takeIf { it.isNotBlank() },
+            "alpn" to o["alpn"]?.takeIf { it.isNotBlank() }?.let { JSONArray(it.split(',')) },
+        ))
+        if (security == "reality") stream.put("realitySettings", obj(
+            "serverName" to o["sni"], "fingerprint" to (o["fp"]?.ifBlank { "chrome" } ?: "chrome"),
+            "publicKey" to o["pbk"], "shortId" to o["sid"].orEmpty(), "spiderX" to (o["spx"] ?: "/"),
+        ))
+        when (network) {
+            "ws" -> stream.put("wsSettings", obj("path" to (o["path"]?.ifBlank { "/" } ?: "/"),
+                "headers" to o["host"]?.takeIf { it.isNotBlank() }?.let { obj("Host" to it) }))
+            "grpc" -> stream.put("grpcSettings", obj("serviceName" to (o["serviceName"] ?: o["path"].orEmpty())))
+            "httpupgrade" -> stream.put("httpupgradeSettings", obj("path" to (o["path"] ?: "/"), "host" to o["host"]))
+        }
+        return obj("log" to obj("loglevel" to "none"),
+            "inbounds" to arr(obj("listen" to "127.0.0.1", "port" to socksPort, "protocol" to "socks",
+                "settings" to obj("auth" to "noauth", "udp" to true))),
+            "outbounds" to arr(obj("protocol" to protocol, "settings" to settings, "streamSettings" to stream))).toString()
+    }
+
+    fun sing(server: ServerConfigEntity): String {
+        val p = profile(server)
+        validate(p)
+        val o = p.options
+        val outbound = obj("type" to when (p.protocol) { "ss" -> "shadowsocks"; else -> p.protocol },
+            "tag" to "proxy", "server" to p.host, "server_port" to p.port)
+        when (p.protocol) {
+            "vless", "vmess" -> outbound.put("uuid", p.id)
+            "trojan" -> outbound.put("password", p.id)
+            "ss" -> { outbound.put("method", p.id); outbound.put("password", p.password) }
+        }
+        if (p.protocol == "vmess") {
+            outbound.put("alter_id", o["aid"]?.toIntOrNull() ?: 0)
+            outbound.put("security", o["scy"]?.ifBlank { "auto" } ?: "auto")
+        }
+        if (p.protocol == "vless") o["flow"]?.takeIf { it.isNotBlank() }?.let { outbound.put("flow", it) }
+        val security = (o["security"] ?: o["tls"]).orEmpty().ifBlank { if (p.protocol == "trojan") "tls" else "none" }
+        if (security != "none") {
+            val tls = obj("enabled" to true, "server_name" to (o["sni"]?.ifBlank { p.host } ?: p.host))
+            o["alpn"]?.takeIf { it.isNotBlank() }?.let { tls.put("alpn", JSONArray(it.split(','))) }
+            if (security == "reality" || !o["fp"].isNullOrBlank()) tls.put("utls",
+                obj("enabled" to true, "fingerprint" to (o["fp"]?.ifBlank { "chrome" } ?: "chrome")))
+            if (security == "reality") tls.put("reality", obj("enabled" to true, "public_key" to o["pbk"], "short_id" to o["sid"].orEmpty()))
+            outbound.put("tls", tls)
+        }
+        val network = (if (p.protocol == "vmess") o["net"] else o["type"]).orEmpty().ifBlank { "tcp" }
+        if (network in listOf("ws", "grpc", "httpupgrade")) {
+            val transport = obj("type" to network)
+            when (network) {
+                "ws" -> {
+                    transport.put("path", o["path"]?.ifBlank { "/" } ?: "/")
+                    o["host"]?.takeIf { it.isNotBlank() }?.let { transport.put("headers", obj("Host" to it)) }
+                }
+                "grpc" -> transport.put("service_name", o["serviceName"] ?: o["path"].orEmpty())
+                "httpupgrade" -> { transport.put("path", o["path"] ?: "/"); o["host"]?.let { transport.put("host", it) } }
+            }
+            outbound.put("transport", transport)
+        }
+        return obj("log" to obj("disabled" to true),
+            "inbounds" to arr(obj("type" to "tun", "tag" to "tun-in", "address" to arr("10.8.0.2/24", "fd00:8::2/64"),
+                "auto_route" to true, "mtu" to 1500)),
+            "outbounds" to arr(outbound),
+            "route" to obj("auto_detect_interface" to true, "final" to "proxy")).toString()
+    }
+}

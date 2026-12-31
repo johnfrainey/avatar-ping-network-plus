@@ -34,7 +34,7 @@ class SubscriptionFetcher {
         .connectTimeout(Config.NETWORK_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(Config.NETWORK_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .callTimeout(Config.NETWORK_CONNECT_TIMEOUT_SECONDS + Config.NETWORK_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .followSslRedirects(true)
+        .followSslRedirects(false)
         .followRedirects(true)
         .build()
 
@@ -46,9 +46,21 @@ class SubscriptionFetcher {
             is FetchResult.Failure -> raw
             is FetchResult.Success -> {
                 try {
-                    val manifest = manifestAdapter.fromJson(raw.data)
-                    if (manifest == null) {
-                        FetchResult.Failure(FetchErrorCode.INVALID_JSON, "Manifest was null")
+                    // A direct subscription endpoint is also accepted as a single remote source.
+                    // Reject unrecognized text so an HTML error page cannot remove cached sources.
+                    val payload = raw.data.trim()
+                    val decoded = com.example.data.parser.Base64Codec.decodeToStringOrNull(payload).orEmpty()
+                    val hasConfigs = listOf(payload, decoded).any { text ->
+                        text.lineSequence().any { line ->
+                            com.example.data.local.VpnProtocol.fromScheme(line.trim()) != null
+                        }
+                    }
+                    val manifest = if (hasConfigs) {
+                        RemoteSourcesManifest(1, listOf(RemoteSourceItem("Main", sourcesUrl, true)))
+                    } else manifestAdapter.fromJson(payload)
+                    if (manifest == null || manifest.version != Config.SUPPORTED_SCHEMA_VERSION ||
+                        manifest.sources.any { !UrlValidator.isValidHttpsUrl(it.url) }) {
+                        FetchResult.Failure(FetchErrorCode.INVALID_JSON, "Invalid manifest")
                     } else {
                         FetchResult.Success(manifest)
                     }
