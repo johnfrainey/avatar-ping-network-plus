@@ -131,8 +131,10 @@ object CoreConfig {
         }
         return obj("log" to obj("loglevel" to "none"),
             "stats" to obj(),
-            "policy" to obj("system" to obj("statsOutboundUplink" to true, "statsOutboundDownlink" to true)),
-            "inbounds" to arr(obj("listen" to "127.0.0.1", "port" to socksPort, "protocol" to "socks",
+            // Count at the local SOCKS boundary, including the first payload even when
+            // the native outbound coalesces it with a buffered protocol header.
+            "policy" to obj("system" to obj("statsInboundUplink" to true, "statsInboundDownlink" to true)),
+            "inbounds" to arr(obj("tag" to "tun-socks", "listen" to "127.0.0.1", "port" to socksPort, "protocol" to "socks",
                 "settings" to obj("auth" to "noauth", "udp" to true, "ip" to "127.0.0.1"))),
             "outbounds" to arr(obj("tag" to "proxy", "protocol" to protocol, "settings" to settings, "streamSettings" to stream))).toString()
     }

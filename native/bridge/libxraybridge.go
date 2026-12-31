@@ -206,7 +206,10 @@ func (c *Controller) IsRunning() bool {
 }
 
 // TrafficTotals exposes cumulative counters without resetting them or logging
-// connection details. Values are bytes from this instance's proxy outbound.
+// connection details. Count at the local SOCKS inbound instead of the remote
+// outbound: Xray can flush an initial outbound header/payload using an
+// uncounted buffered write. These session totals include SOCKS framing and
+// are not a server-side billing counter.
 type TrafficTotals struct {
 	Upload   int64
 	Download int64
@@ -218,8 +221,8 @@ func (c *Controller) TrafficTotals() (*TrafficTotals, error) {
 	if c.instance == nil || c.instance.Stats == nil {
 		return nil, errors.New("traffic counters unavailable")
 	}
-	up := c.instance.Stats.GetCounter("outbound>>>proxy>>>traffic>>>uplink")
-	down := c.instance.Stats.GetCounter("outbound>>>proxy>>>traffic>>>downlink")
+	up := c.instance.Stats.GetCounter("inbound>>>tun-socks>>>traffic>>>uplink")
+	down := c.instance.Stats.GetCounter("inbound>>>tun-socks>>>traffic>>>downlink")
 	if up == nil || down == nil {
 		return nil, errors.New("traffic counters unavailable")
 	}
