@@ -143,6 +143,23 @@ func (c *SingController) Start(config string, fd int32, provider NetworkProvider
 	c.server, c.platform = server, p
 	return nil
 }
+// TrafficTotals is the cumulative traffic manager for the active sing-box
+// service. It is created by libbox's StartedService platform log writer;
+// no management listener or Clash API is needed.
+func (c *SingController) TrafficTotals() (*TrafficTotals, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.server == nil {
+		return nil, errors.New("traffic counters unavailable")
+	}
+	instance := c.server.Instance()
+	if instance == nil || instance.TrafficManager() == nil {
+		return nil, errors.New("traffic counters unavailable")
+	}
+	up, down := instance.TrafficManager().Total()
+	return &TrafficTotals{Upload: up, Download: down}, nil
+}
+
 func (c *SingController) UpdateNetwork() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

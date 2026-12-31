@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class CoreType { XRAY, SING_BOX }
 
-enum class VpnFailure { SERVER_NOT_FOUND, CONFIGURATION, TUN, CORE_START, TUN_BRIDGE, SERVICE }
+enum class VpnFailure { SERVER_NOT_FOUND, CONFIGURATION, NETWORK, ENDPOINT_DNS, TUN, CORE_START, TUN_BRIDGE, SERVICE }
 
 sealed interface VpnConnectionStatus {
     data object Disconnected : VpnConnectionStatus
@@ -21,10 +21,13 @@ sealed interface VpnConnectionStatus {
 interface VpnCoreEngine {
     fun isCoreAvailable(core: CoreType): Boolean
     val status: StateFlow<VpnConnectionStatus>
+    val traffic: StateFlow<SessionTraffic>
+    fun sampleTraffic()
+    fun setNetworkCheck(check: NetworkCheck)
     fun beginConnection()
     fun reportFailure(reason: VpnFailure)
     fun reportUnavailable()
-    fun start(config: ServerConfigEntity, tunFd: Int, service: AvatarPingVpnService, core: CoreType)
+    fun start(config: ServerConfigEntity, endpoint: String, tunFd: Int, service: AvatarPingVpnService, core: CoreType)
     fun networkChanged()
     fun stop()
 }

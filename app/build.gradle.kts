@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.avatarpingvpn.kxvqrm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 3
-    versionName = "1.1.3"
+    versionCode = 4
+    versionName = "1.1.4"
 
     val sourcesUrl = System.getenv("VPN_SOURCES_URL").orEmpty()
     require(sourcesUrl.isEmpty() || URI(sourcesUrl).scheme == "https") { "HTTPS source required" }
