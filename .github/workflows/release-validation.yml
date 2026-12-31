@@ -1,0 +1,60 @@
+name: Release credentials and subscription preflight
+
+on:
+  push:
+    branches: ['release-validation/signing-and-sources']
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify real release signing credentials
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          export KEYSTORE_PATH="$RUNNER_TEMP/release-validation.jks"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          bash scripts/prepare-release-keystore.sh "$KEYSTORE_PATH"
+      - name: Verify configured subscription endpoint
+        if: ${{ !cancelled() }}
+        env:
+          VPN_SOURCES_URL: ${{ secrets.VPN_SOURCES_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if ! python3 - <<'PY' >/dev/null 2>&1
+          import os
+          from urllib.parse import urlsplit
+          url = urlsplit(os.environ.get("VPN_SOURCES_URL", ""))
+          assert url.scheme == "https" and url.hostname
+          PY
+          then
+            echo "Subscription source is missing or is not a valid HTTPS URL." >&2
+            exit 1
+          fi
+          response=$(mktemp "$RUNNER_TEMP/subscription.XXXXXX")
+          trap 'rm -f "$response"' EXIT
+          if ! curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 15 --max-time 45 --max-filesize 10485760 \
+            --output "$response" --url "$VPN_SOURCES_URL" 2>/dev/null; then
+            echo "Configured subscription endpoint did not return a successful HTTPS response." >&2
+            exit 1
+          fi
+          if ! test -s "$response"; then
+            echo "Configured subscription endpoint returned an empty response." >&2
+            exit 1
+          fi
+          echo "Configured HTTPS subscription endpoint returned a nonempty response."
