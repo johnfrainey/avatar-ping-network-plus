@@ -34,7 +34,7 @@ android {
       create("release") {
         storeFile = releaseKey
         storePassword = System.getenv("STORE_PASSWORD")
-        keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
+        keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "upload"
         keyPassword = System.getenv("KEY_PASSWORD")
       }
     }

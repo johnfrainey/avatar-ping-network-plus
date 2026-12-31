@@ -47,6 +47,24 @@ The GitHub Actions workflow builds a preview on branch pushes. A tag named `v*` 
 - `ANDROID_KEY_ALIAS` for the signing alias, defaulting to `upload`
 - `VPN_SOURCES_URL` for the HTTPS source endpoint
 
+Encode the **original** signing keystore on your own machine; do not create a replacement signing key for an existing app. For example, in PowerShell on Windows:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "path-to-existing.jks").Path)) | Set-Clipboard
+```
+
+Paste the result directly into the repository's `ANDROID_KEYSTORE_BASE64` Actions secret (Settings → Secrets and variables → Actions), then clear the clipboard. On Linux, use `base64 -w0 path-to-existing.jks` and copy its output securely. Do not paste raw binary, a filename, a shell command, or quoted Base64. Keep the other signing secrets unchanged unless you know they are incorrect.
+
+Tagged builds now check the existing keystore and private key before native compilation, accept ordinary line wrapping / CRLF in Base64, and verify the final APK signature before publishing. If the preflight fails, correct the named secret in GitHub and retry. Never distribute the preview APK as a signed release. If a failed tag predates the workflow fix, create a new release tag on the reviewed fixed commit rather than moving the old tag.
+
+Run the preflight regression test locally with JDK 21 and GNU coreutils (Linux or WSL):
+
+```bash
+bash scripts/test-release-keystore.sh
+```
+
+Before publishing, install the preview on a physical Android device (using dedicated non-production test VPN credentials), verify connecting and disconnecting with both Xray and sing-box, check connectivity and DNS while connected, exercise Wi-Fi/mobile transitions, test invalid configs and denied VPN permission, and ensure the VPN notification disappears after disconnect. Confirm the release signing certificate matches the previous publicly distributed APK, if any.
+
 Never commit a keystore, password or subscription URL. Android updates require the same application ID and signing certificate as the installed app, with a higher version code. A Play upload key may differ from the app signing key used on devices.
 
 ## Privacy and limitations

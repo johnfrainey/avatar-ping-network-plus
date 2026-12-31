@@ -24,6 +24,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Test signing preflight
+        run: bash scripts/test-release-keystore.sh
+      - name: Validate release signing credentials
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          export KEYSTORE_PATH="$RUNNER_TEMP/release-preflight.jks"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          bash scripts/prepare-release-keystore.sh "$KEYSTORE_PATH"
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.0'
@@ -66,13 +80,17 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_BASE64" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD"
           export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          export KEY_ALIAS="${KEY_ALIAS:-upload}"
           trap 'rm -f "$KEYSTORE_PATH"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          chmod 600 "$KEYSTORE_PATH"
+          bash scripts/prepare-release-keystore.sh "$KEYSTORE_PATH"
+          unset KEYSTORE_BASE64
           bash scripts/run-gradle.sh testReleaseUnitTest assembleRelease
-          test -s app/build/outputs/apk/release/app-release.apk
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n1)
+          test -x "$signer"
+          "$signer" verify --verbose "$apk"
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v')
         with:
