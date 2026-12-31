@@ -1,0 +1,68 @@
+name: Dispatch signed v1.1.1 release
+
+# One-off release launcher. The marker is written only after PR and main CI pass.
+on:
+  push:
+    branches: ['release-automation/v1.1.1']
+    paths: ['.release-request/v1.1.1']
+
+permissions:
+  contents: write
+  actions: write
+  pull-requests: read
+
+concurrency:
+  group: signed-release-v1.1.1
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check reviewed commit and successful CI; dispatch signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag=v1.1.1
+          target=$(tr -d '\r\n' < ".release-request/$tag")
+          [[ "$target" =~ ^[0-9a-f]{40}$ ]]
+          expected_head=24e63ca3555f7d6024d8e0d8b9a03138d28b9eb9
+
+          gh api "repos/$repo/pulls/1" | jq -e \
+            --arg target "$target" --arg head "$expected_head" \
+            '.merged == true and .base.ref == "main" and .head.sha == $head and .merge_commit_sha == $target' >/dev/null
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$target"
+          for run_id in 53021896814 53021953286 53022754034; do
+            test "$(gh api "repos/$repo/actions/runs/$run_id" --jq .conclusion)" = success
+          done
+          gh api -X GET "repos/$repo/actions/workflows/android.yml/runs" \
+            -f branch=main -f event=push -f head_sha="$target" -f per_page=100 | \
+            jq -e --arg target "$target" '.workflow_runs | any(.[]; .head_sha == $target and .conclusion == "success")' >/dev/null
+
+          if existing=$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha 2>/dev/null); then
+            test "$existing" = "$target" || { echo 'Release tag already points to another commit; stopped.' >&2; exit 1; }
+          else
+            gh api -X POST "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$target" >/dev/null
+          fi
+
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            echo "Release already exists; no duplicate dispatch."
+            exit 0
+          fi
+
+          gh api -X GET "repos/$repo/actions/workflows/android.yml/runs" \
+            -f branch="$tag" -f event=workflow_dispatch -f head_sha="$target" -f per_page=100 > "$RUNNER_TEMP/release-runs.json"
+          if jq -e '.workflow_runs | any(.[]; .status != "completed" or .conclusion == "success")' "$RUNNER_TEMP/release-runs.json" >/dev/null; then
+            echo "Release workflow already running or successful; no duplicate dispatch."
+            exit 0
+          fi
+
+          # Token-authored tag pushes do not trigger workflows; dispatch explicitly on the immutable tag.
+          gh api -X POST "repos/$repo/actions/workflows/android.yml/dispatches" -f ref="$tag"
+          echo "Signed release build dispatched for $tag at $target."
