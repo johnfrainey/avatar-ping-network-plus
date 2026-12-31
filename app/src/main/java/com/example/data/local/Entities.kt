@@ -40,6 +40,9 @@ data class SubscriptionSourceEntity(
     val lastError: String? = null,
 )
 
+val SubscriptionSourceEntity.isDirectConfig: Boolean
+    get() = origin == SourceOrigin.LOCAL.name && url.startsWith("local-config:")
+
 @Entity(
     tableName = "server_configs",
     foreignKeys = [

@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.example.data.local.AppLanguage
+import com.example.data.local.isDirectConfig
+import androidx.compose.material.icons.rounded.QrCodeScanner
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -69,10 +76,16 @@ fun SourcesScreen(
     onAddLocalSource: (name: String, url: String, onSuccess: () -> Unit) -> Unit,
     onClearAddError: () -> Unit,
     onDeleteLocalSource: (Long) -> Unit,
+    onImportQr: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
     var showAddDialog by remember { mutableStateOf(false) }
+    val persian = strings.language == AppLanguage.PERSIAN
+    var pendingQr by remember { mutableStateOf<String?>(null) }
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        pendingQr = result.contents?.trim()?.takeIf { it.isNotEmpty() }
+    }
     var pendingDelete by remember { mutableStateOf<SubscriptionSourceEntity?>(null) }
 
     val remoteSources = uiState.sources.filter { it.origin == SourceOrigin.REMOTE.name }
@@ -101,6 +114,19 @@ fun SourcesScreen(
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        scanner.launch(ScanOptions()
+                            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            .setPrompt(if (persian) "کد QR کانفیگ یا سابسکریشن را اسکن کنید" else "Scan a config or subscription QR")
+                            .setBeepEnabled(false)
+                            .setOrientationLocked(false))
+                    },
+                    modifier = Modifier.testTag("scan_qr_button"),
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = if (persian) "اسکن QR" else "Scan QR", tint = CyanPrimary)
+                }
                 IconButton(
                     onClick = onRefreshAll,
                     enabled = !uiState.isSyncing,
@@ -119,6 +145,7 @@ fun SourcesScreen(
                             tint = CyanPrimary,
                         )
                     }
+                }
                 }
             }
 
@@ -279,11 +306,28 @@ fun SourcesScreen(
         )
     }
 
+    pendingQr?.let { payload ->
+        AlertDialog(
+            onDismissRequest = { pendingQr = null },
+            title = { Text(if (persian) "افزودن از QR" else "Import from QR") },
+            text = { Text(if (persian) "کانفیگ یا سابسکریشن اسکن‌شده را به منابع محلی اضافه کنیم؟ آدرس نمایش داده نمی‌شود."
+                else "Add the scanned config or subscription to local sources? Its address will remain hidden.") },
+            confirmButton = {
+                TextButton(onClick = { pendingQr = null; onImportQr(payload) }) {
+                    Text(strings.save)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingQr = null }) { Text(strings.cancel) }
+            },
+        )
+    }
+
     pendingDelete?.let { source ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text(strings.deleteSourceTitle) },
-            text = { Text(strings.deleteSourceConfirm(source.name)) },
+            text = { Text(strings.deleteSourceConfirm(if (source.name.contains("://")) "Source" else source.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -397,7 +441,7 @@ private fun SourceItemCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onRefresh,
-                        enabled = source.enabled,
+                        enabled = source.enabled && !source.isDirectConfig,
                         modifier = Modifier.testTag("source_refresh_${source.id}"),
                     ) {
                         Icon(

@@ -3,6 +3,7 @@ package com.example.ui.i18n
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.data.local.AppLanguage
+import com.example.vpn.VpnFailure
 
 @Immutable
 data class AppStrings(
@@ -99,6 +100,7 @@ data class AppStrings(
     val versionLabel: String,
     val sourcesEndpointLabel: String,
     val sourcesNotConfigured: String,
+    val sourcesConfigured: String,
     // Errors & Feedback
     val syncSuccessMessage: (Int) -> String,
     val vpnPermissionDenied: String,
@@ -114,7 +116,7 @@ data class AppStrings(
 
 val PersianStrings = AppStrings(
     language = AppLanguage.PERSIAN,
-    appTitle = "آواتار پینگ فری وی‌پی‌ان",
+    appTitle = "Avatar Ping Free VPN",
     appSubtitle = "کلاینت اشتراک V2Ray / Xray",
     navHome = "خانه",
     navServers = "سرورها",
@@ -127,9 +129,9 @@ val PersianStrings = AppStrings(
     statusError = "خطا",
     connectButtonLabel = "اتصال",
     disconnectButtonLabel = "قطع اتصال",
-    coreNotInstalledHint = "برای اتصال واقعی، کتابخانه libv2ray.aar و tun2socks را در Android Studio اضافه کنید.",
-    coreNotInstalledBannerTitle = "حالت پیش‌نمایش هسته (NotInstalledEngine)",
-    coreNotInstalledBannerBody = "این نسخه هیچ اتصال جعلی نمایش نمی‌دهد و رابط TUN را باز نمی‌کند.",
+    coreNotInstalledHint = "هستهٔ انتخاب‌شده در این دستگاه بارگذاری نشد.",
+    coreNotInstalledBannerTitle = "هستهٔ VPN در دسترس نیست",
+    coreNotInstalledBannerBody = "نسخهٔ رسمی برنامه یا هستهٔ دیگر را امتحان کنید.",
     selectedServerLabel = "سرور انتخاب‌شده",
     noServerSelected = "سروری انتخاب نشده است",
     selectServerCta = "انتخاب سرور",
@@ -189,7 +191,7 @@ val PersianStrings = AppStrings(
     languageEnglish = "English (LTR)",
     syncSection = "همگام‌سازی",
     autoUpdateTitle = "بروزرسانی خودکار هنگام اجرا",
-    autoUpdateSubtitle = "دریافت خودکار SOURCES_URL در شروع برنامه",
+    autoUpdateSubtitle = "دریافت خودکار منبع پیش‌فرض در شروع برنامه",
     engineSection = "معماری هسته VPN",
     engineName = "موتور فعلی",
     engineStateValue = "NotInstalledEngine (بدون هسته بومی)",
@@ -199,8 +201,9 @@ val PersianStrings = AppStrings(
     privacyBody = "هیچ تبلیغ یا ردیابی وجود ندارد و اطلاعات کانفیگ‌ها یا ترافیک شما ثبت نمی‌شود. تمام ارتباطات فقط با HTTPS انجام می‌شوند.",
     aboutSection = "درباره برنامه",
     versionLabel = "نسخه",
-    sourcesEndpointLabel = "آدرس منابع (SOURCES_URL)",
+    sourcesEndpointLabel = "منبع پیش‌فرض",
     sourcesNotConfigured = "تنظیم نشده",
+    sourcesConfigured = "تنظیم شده (آدرس مخفی)",
     syncSuccessMessage = { count -> "همگام‌سازی کامل شد ($count سرور فعال)" },
     vpnPermissionDenied = "مجوز VPN داده نشد.",
     vpnNotInstalledToast = "هسته VPN نصب نشده است",
@@ -243,9 +246,9 @@ val EnglishStrings = AppStrings(
     statusError = "Error",
     connectButtonLabel = "Connect",
     disconnectButtonLabel = "Disconnect",
-    coreNotInstalledHint = "Link libv2ray.aar and tun2socks in Android Studio to enable tunneling.",
-    coreNotInstalledBannerTitle = "Skeleton Core Mode (NotInstalledEngine)",
-    coreNotInstalledBannerBody = "This build never fakes a connection and never opens a TUN interface.",
+    coreNotInstalledHint = "The selected VPN core could not load on this device.",
+    coreNotInstalledBannerTitle = "VPN core unavailable",
+    coreNotInstalledBannerBody = "Try the official APK or the other VPN core.",
     selectedServerLabel = "Selected Server",
     noServerSelected = "No server selected",
     selectServerCta = "Choose Server",
@@ -305,7 +308,7 @@ val EnglishStrings = AppStrings(
     languageEnglish = "English (LTR)",
     syncSection = "Synchronization",
     autoUpdateTitle = "Auto-update on launch",
-    autoUpdateSubtitle = "Fetch SOURCES_URL automatically when the app opens",
+    autoUpdateSubtitle = "Refresh the default source when the app starts.",
     engineSection = "VPN Core Architecture",
     engineName = "Active engine",
     engineStateValue = "NotInstalledEngine (no native core)",
@@ -315,8 +318,9 @@ val EnglishStrings = AppStrings(
     privacyBody = "Zero ads or trackers. Configs and user traffic are never logged. Network requests require HTTPS.",
     aboutSection = "About",
     versionLabel = "Version",
-    sourcesEndpointLabel = "Remote endpoint (SOURCES_URL)",
+    sourcesEndpointLabel = "Default source",
     sourcesNotConfigured = "Not configured",
+    sourcesConfigured = "Configured (address hidden)",
     syncSuccessMessage = { count -> "Sync complete ($count active servers)" },
     vpnPermissionDenied = "VPN permission was denied.",
     vpnNotInstalledToast = "VPN core not installed",
@@ -350,3 +354,21 @@ fun stringsFor(language: AppLanguage): AppStrings = when (language) {
     AppLanguage.PERSIAN -> PersianStrings
     AppLanguage.ENGLISH -> EnglishStrings
 }
+
+/** Fixed, localized diagnostic messages; never interpolate native exception details or server secrets. */
+fun AppStrings.vpnFailureMessage(reason: VpnFailure): String =
+    if (language == AppLanguage.PERSIAN) when (reason) {
+        VpnFailure.SERVER_NOT_FOUND -> "سرور انتخاب‌شده در دسترس نیست؛ دوباره انتخاب کنید."
+        VpnFailure.CONFIGURATION -> "کانفیگ با هستهٔ انتخاب‌شده سازگار نیست. سرور یا هستهٔ دیگری را امتحان کنید."
+        VpnFailure.TUN -> "ایجاد رابط VPN اندروید ناموفق بود. مجوز VPN را بررسی کنید."
+        VpnFailure.CORE_START -> "راه‌اندازی هستهٔ VPN ناموفق بود. سرور یا هستهٔ دیگری را امتحان کنید."
+        VpnFailure.TUN_BRIDGE -> "راه‌اندازی پل اتصال VPN ناموفق بود."
+        VpnFailure.SERVICE -> "سرویس VPN اجرا نشد. دوباره امتحان کنید."
+    } else when (reason) {
+        VpnFailure.SERVER_NOT_FOUND -> "Selected server unavailable. Select it again."
+        VpnFailure.CONFIGURATION -> "Configuration incompatible with the selected core. Try another server or core."
+        VpnFailure.TUN -> "Android VPN interface could not be established. Check VPN permissions."
+        VpnFailure.CORE_START -> "VPN core failed to start. Try another server or core."
+        VpnFailure.TUN_BRIDGE -> "VPN tunnel bridge failed to start."
+        VpnFailure.SERVICE -> "VPN service could not start. Please retry."
+    }

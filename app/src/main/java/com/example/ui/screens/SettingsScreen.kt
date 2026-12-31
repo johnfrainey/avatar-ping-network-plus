@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Security
@@ -35,10 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.Config
 import com.example.data.local.AppLanguage
+import com.example.data.local.AppRouting
+import com.example.data.local.DnsSettings
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CyanPrimary
 import com.example.ui.theme.MonoCaptionStyle
@@ -53,6 +56,8 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
     onCoreChange: (com.example.vpn.CoreType) -> Unit,
+    onDnsChange: (DnsSettings) -> Unit,
+    onRoutingChange: (AppRouting) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -138,6 +143,12 @@ fun SettingsScreen(
                     )
                 }
             }
+            SettingsCard(icon = Icons.Rounded.Dns, title = if (strings.language == AppLanguage.PERSIAN) "تنظیمات DNS" else "DNS settings") {
+                DnsSettingsContent(uiState.preferences.dns, onDnsChange)
+            }
+            SettingsCard(icon = Icons.Rounded.AltRoute, title = if (strings.language == AppLanguage.PERSIAN) "مسیریابی برنامه‌ها" else "App routing") {
+                AppRoutingContent(uiState.preferences.routing, onRoutingChange)
+            }
             // Privacy card
             SettingsCard(
                 icon = Icons.Rounded.Security,
@@ -184,11 +195,9 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = Config.SOURCES_URL.ifBlank { strings.sourcesNotConfigured },
+                    text = if (Config.SOURCES_URL.isBlank()) strings.sourcesNotConfigured else strings.sourcesConfigured,
                     style = MonoCaptionStyle,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
 

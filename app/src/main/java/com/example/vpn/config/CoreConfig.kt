@@ -48,43 +48,52 @@ object CoreConfig {
         return Profile(scheme, server.host, server.port, decode(authority.substringBeforeLast('@')), options = query)
     }
 
-    private fun validate(p: Profile) {
+    private fun validate(p: Profile, xray: Boolean) {
         val o = p.options
         require(p.host.isNotBlank() && p.port in 1..65535 && p.id.isNotBlank())
         require(o["allowInsecure"] !in listOf("1", "true") && o["insecure"] !in listOf("1", "true"))
         val transport = o["type"]?.takeIf { p.protocol != "vmess" } ?: o["net"].orEmpty()
-        require(transport in listOf("", "tcp", "raw", "ws", "grpc", "httpupgrade")) { "Unsupported transport" }
+        val supported = listOf("", "tcp", "raw", "ws", "grpc", "httpupgrade") +
+            if (xray) listOf("xhttp", "splithttp") else emptyList()
+        require(transport in supported) { "Unsupported transport" }
         if (p.protocol == "vmess") require(o["type"].isNullOrEmpty() || o["type"] == "none")
         val security = o["security"] ?: o["tls"].orEmpty()
         require(security in listOf("", "none", "tls", "reality")) { "Unsupported security" }
         if (security == "reality") require(!o["pbk"].isNullOrBlank() && !o["sni"].isNullOrBlank())
-        if (p.protocol == "vless") require(o["encryption"].isNullOrEmpty() || o["encryption"] == "none")
+        if (p.protocol == "vless" && !xray) require(o["encryption"].isNullOrEmpty() || o["encryption"] == "none")
     }
 
     fun xray(server: ServerConfigEntity, socksPort: Int): String {
         val p = profile(server)
-        validate(p)
+        validate(p, xray = true)
         val o = p.options
         val protocol = if (p.protocol == "ss") "shadowsocks" else p.protocol
-        val settings = when (p.protocol) {
-            "vless", "vmess" -> {
-                val user = obj("id" to p.id)
-                if (p.protocol == "vless") {
-                    user.put("encryption", "none")
-                    o["flow"]?.takeIf { it.isNotBlank() }?.let { user.put("flow", it) }
-                } else {
-                    user.put("alterId", o["aid"]?.toIntOrNull() ?: 0)
-                    user.put("security", o["scy"]?.takeIf { it.isNotBlank() } ?: "auto")
-                }
-                obj("vnext" to arr(obj("address" to p.host, "port" to p.port, "users" to arr(user))))
+        // The pinned Xray-core removed legacy settings.vnext/settings.servers.
+        // All four outbound protocols now take a flat settings object.
+        val settings = obj("address" to p.host, "port" to p.port)
+        when (p.protocol) {
+            "vless" -> {
+                settings.put("id", p.id)
+                settings.put("encryption", o["encryption"]?.ifBlank { "none" } ?: "none")
+                o["flow"]?.takeIf { it.isNotBlank() }?.let { settings.put("flow", it) }
             }
-            "trojan" -> obj("servers" to arr(obj("address" to p.host, "port" to p.port, "password" to p.id)))
-            "ss" -> obj("servers" to arr(obj("address" to p.host, "port" to p.port, "method" to p.id, "password" to p.password)))
+            "vmess" -> {
+                // Modern Xray supports AEAD VMess only.
+                require(o["aid"].isNullOrBlank() || o["aid"] == "0") { "Unsupported VMess alterId" }
+                settings.put("id", p.id)
+                settings.put("security", o["scy"]?.ifBlank { "auto" } ?: "auto")
+            }
+            "trojan" -> settings.put("password", p.id)
+            "ss" -> { settings.put("method", p.id); settings.put("password", p.password) }
             else -> error("Unsupported protocol")
         }
         val network = (if (p.protocol == "vmess") o["net"] else o["type"]).orEmpty().ifBlank { "tcp" }
         val security = (o["security"] ?: o["tls"]).orEmpty().ifBlank { if (p.protocol == "trojan") "tls" else "none" }
-        val stream = obj("network" to if (network == "raw") "tcp" else network, "security" to security)
+        val stream = obj("network" to when (network) {
+            "tcp" -> "raw"
+            "splithttp" -> "xhttp"
+            else -> network
+        }, "security" to security)
         if (security == "tls") stream.put("tlsSettings", obj(
             "serverName" to (o["sni"]?.takeIf { it.isNotBlank() } ?: p.host),
             "fingerprint" to o["fp"]?.takeIf { it.isNotBlank() },
@@ -92,12 +101,22 @@ object CoreConfig {
         ))
         if (security == "reality") stream.put("realitySettings", obj(
             "serverName" to o["sni"], "fingerprint" to (o["fp"]?.ifBlank { "chrome" } ?: "chrome"),
-            "publicKey" to o["pbk"], "shortId" to o["sid"].orEmpty(), "spiderX" to (o["spx"] ?: "/"),
+            "password" to o["pbk"], "shortId" to o["sid"].orEmpty(), "spiderX" to (o["spx"] ?: "/"),
         ))
         when (network) {
             "ws" -> stream.put("wsSettings", obj("path" to (o["path"]?.ifBlank { "/" } ?: "/"),
                 "headers" to o["host"]?.takeIf { it.isNotBlank() }?.let { obj("Host" to it) }))
-            "grpc" -> stream.put("grpcSettings", obj("serviceName" to (o["serviceName"] ?: o["path"].orEmpty())))
+            "grpc" -> stream.put("grpcSettings", obj(
+                "serviceName" to (o["serviceName"] ?: o["path"].orEmpty()),
+                "multiMode" to (o["mode"] == "multi"),
+                "authority" to o["authority"]?.takeIf { it.isNotBlank() },
+            ))
+            "xhttp", "splithttp" -> stream.put("xhttpSettings", obj(
+                "path" to (o["path"]?.ifBlank { "/" } ?: "/"),
+                "host" to o["host"]?.takeIf { it.isNotBlank() },
+                "mode" to (o["mode"]?.ifBlank { "auto" } ?: "auto"),
+                "extra" to o["extra"]?.takeIf { it.isNotBlank() }?.let { JSONObject(it) },
+            ))
             "httpupgrade" -> stream.put("httpupgradeSettings", obj("path" to (o["path"] ?: "/"), "host" to o["host"]))
         }
         return obj("log" to obj("loglevel" to "none"),
@@ -108,7 +127,7 @@ object CoreConfig {
 
     fun sing(server: ServerConfigEntity): String {
         val p = profile(server)
-        validate(p)
+        validate(p, xray = false)
         val o = p.options
         val outbound = obj("type" to when (p.protocol) { "ss" -> "shadowsocks"; else -> p.protocol },
             "tag" to "proxy", "server" to p.host, "server_port" to p.port)

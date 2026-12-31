@@ -3,6 +3,10 @@ package com.example.data.repository
 import com.example.Config
 import com.example.data.local.AppDao
 import com.example.data.local.AppLanguage
+import com.example.data.local.AppRouting
+import com.example.data.local.DnsSettings
+import com.example.data.local.VpnProtocol
+import com.example.data.local.isDirectConfig
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.ServerConfigEntity
 import com.example.data.local.SourceOrigin
@@ -142,6 +146,10 @@ class VpnDataRepository(
         var totalLoaded = 0
 
         enabledSources.forEach { source ->
+            if (source.isDirectConfig) {
+                totalLoaded += source.serverCount
+                return@forEach
+            }
             val fetch = fetcher.fetchHttpsText(source.url)
             when (fetch) {
                 is FetchResult.Failure -> {
@@ -210,6 +218,7 @@ class VpnDataRepository(
     suspend fun refreshSingleSource(sourceId: Long): Boolean {
         val source = dao.getAllSources().firstOrNull { it.id == sourceId } ?: return false
         if (!source.enabled) return false
+        if (source.isDirectConfig) return true
         val previousLatencies = dao.getAllLatencies().associateBy { it.fingerprint }
         val fetch = fetcher.fetchHttpsText(source.url)
         val now = System.currentTimeMillis()
@@ -269,6 +278,29 @@ class VpnDataRepository(
         )
         return if (id == -1L) AddSourceResult.DuplicateUrl else AddSourceResult.Added(id)
     }
+
+    suspend fun importQr(payload: String): AddSourceResult {
+        val value = payload.trim()
+        if (value.length > 16384) return AddSourceResult.InvalidUrl
+        if (UrlValidator.isValidHttpsUrl(value)) return addLocalSource("QR Subscription", value)
+        if (VpnProtocol.fromScheme(value) == null || value.contains('\n') || value.contains('\r')) {
+            return AddSourceResult.InvalidUrl
+        }
+        val parsed = SubscriptionParser.parseSingleLine(value) ?: return AddSourceResult.InvalidUrl
+        val entity = SubscriptionParser.toEntities(0, listOf(parsed)).single()
+        val source = SubscriptionSourceEntity(
+            name = "QR · ${entity.protocol}",
+            url = "local-config:${entity.fingerprint}",
+            origin = SourceOrigin.LOCAL.name,
+            serverCount = 1,
+            lastUpdatedMillis = System.currentTimeMillis(),
+        )
+        val id = dao.insertDirectConfig(source, entity)
+        return if (id == -1L) AddSourceResult.DuplicateUrl else AddSourceResult.Added(id)
+    }
+
+    suspend fun setDns(dns: DnsSettings) = preferences.setDns(dns)
+    suspend fun setRouting(routing: AppRouting) = preferences.setRouting(routing)
 
     suspend fun toggleSourceEnabled(sourceId: Long, enabled: Boolean) {
         dao.setSourceEnabled(sourceId, enabled)

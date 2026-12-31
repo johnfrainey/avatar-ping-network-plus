@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.avatarpingvpn.kxvqrm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 2
-    versionName = "1.1"
+    versionCode = 3
+    versionName = "1.1.3"
 
     val sourcesUrl = System.getenv("VPN_SOURCES_URL").orEmpty()
     require(sourcesUrl.isEmpty() || URI(sourcesUrl).scheme == "https") { "HTTPS source required" }
@@ -88,6 +88,7 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // This makes it easy to add them back in the future if needed.
 dependencies {
   implementation(files("libs/nativebridge.aar"))
+  implementation("com.journeyapps:zxing-android-embedded:4.3.0")
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)

@@ -6,6 +6,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
 import com.example.data.local.ServerConfigEntity
 import com.example.data.local.SourceOrigin
+import com.example.data.local.isDirectConfig
+import com.example.data.local.PreferencesRepository
+import com.example.data.repository.VpnDataRepository
+import com.example.data.repository.AddSourceResult
+import com.example.data.remote.SubscriptionFetcher
+import com.example.data.ping.TcpPingTester
+import org.junit.Assert.assertTrue
 import com.example.data.local.SubscriptionSourceEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -48,5 +55,22 @@ class SourceIsolationTest {
         dao.deleteSourceById(remote)
         assertEquals(localId, dao.getServersForSource(local).single().id)
         assertEquals("Updated", dao.getServersForSource(local).single().remark)
+    }
+
+    @Test
+    fun qrConfigIsStoredLocallyAndNeverRefetchedAsUrl() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = db.appDao()
+        val repo = VpnDataRepository(dao, PreferencesRepository(context), SubscriptionFetcher(), TcpPingTester())
+        val payload = "vless://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee@example.test:443?type=tcp"
+        val added = repo.importQr(payload) as AddSourceResult.Added
+        val source = dao.getAllSources().single()
+        assertTrue(source.isDirectConfig)
+        assertEquals(1, source.serverCount)
+        assertTrue(source.url.startsWith("local-config:"))
+        assertEquals(payload, dao.getServersForSource(added.sourceId).single().rawUri)
+        assertEquals(AddSourceResult.DuplicateUrl, repo.importQr(payload))
+        assertTrue(repo.refreshSingleSource(added.sourceId))
+        assertEquals(AddSourceResult.InvalidUrl, repo.importQr("http://example.test/insecure"))
     }
 }

@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppLanguage
+import com.example.data.local.DnsSettings
+import com.example.data.local.AppRouting
+import com.example.data.remote.UrlValidator
 import com.example.data.local.ServerConfigEntity
 import com.example.data.local.SubscriptionSourceEntity
 import com.example.data.local.UserPreferences
@@ -53,7 +56,7 @@ data class MainUiState(
     val sortByLatency: Boolean = false,
     val isSyncing: Boolean = false,
     val pingProgress: PingProgress = PingProgress(),
-    val vpnStatus: VpnConnectionStatus = VpnConnectionStatus.NotInstalled(),
+    val vpnStatus: VpnConnectionStatus = VpnConnectionStatus.Disconnected,
     val addSourceErrorCode: String? = null,
     val testingSingleServerId: Long? = null,
 )
@@ -63,6 +66,8 @@ sealed interface UiEvent {
     data object LocalSourceAdded : UiEvent
     data object LocalSourceDeleted : UiEvent
     data class SourceRefreshed(val success: Boolean) : UiEvent
+    data class QrImported(val result: String) : UiEvent
+    data object NetworkSettingsSaved : UiEvent
 }
 
 private data class LocalFilterState(
@@ -210,6 +215,35 @@ class MainViewModel(
                     _events.emit(UiEvent.SourceRefreshed(ok))
                 }
             }
+        }
+    }
+
+    fun importQr(payload: String) {
+        viewModelScope.launch {
+            when (val result = repository.importQr(payload)) {
+                AddSourceResult.InvalidUrl -> _events.emit(UiEvent.QrImported("INVALID"))
+                AddSourceResult.DuplicateUrl -> _events.emit(UiEvent.QrImported("DUPLICATE"))
+                is AddSourceResult.Added -> {
+                    _events.emit(UiEvent.QrImported("ADDED"))
+                    if (UrlValidator.isValidHttpsUrl(payload.trim())) {
+                        _events.emit(UiEvent.SourceRefreshed(repository.refreshSingleSource(result.sourceId)))
+                    }
+                }
+            }
+        }
+    }
+
+    fun setDns(dns: DnsSettings) {
+        if (dns.valid()) viewModelScope.launch {
+            repository.setDns(dns)
+            _events.emit(UiEvent.NetworkSettingsSaved)
+        }
+    }
+
+    fun setRouting(routing: AppRouting) {
+        if (routing.valid()) viewModelScope.launch {
+            repository.setRouting(routing)
+            _events.emit(UiEvent.NetworkSettingsSaved)
         }
     }
 

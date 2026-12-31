@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -28,6 +29,33 @@ enum class AppLanguage(val code: String) {
     }
 }
 
+enum class RoutingMode { ALL, BYPASS_SELECTED, ONLY_SELECTED }
+
+data class DnsSettings(val primary: String = "1.1.1.1", val secondary: String = "8.8.8.8") {
+    fun valid(): Boolean = isNumericAddress(primary) && (secondary.isBlank() || isNumericAddress(secondary))
+    fun addresses(): List<String> = listOf(primary.trim(), secondary.trim()).filter { it.isNotEmpty() }.distinct()
+
+    companion object {
+        fun isNumericAddress(input: String): Boolean {
+            val value = input.trim()
+            if (':' in value) {
+                // Only IPv6 literal syntax: never resolve a hostname to validate a setting.
+                return value.matches(Regex("[0-9a-fA-F:.]+")) &&
+                    runCatching { java.net.InetAddress.getByName(value); true }.getOrDefault(false)
+            }
+            val parts = value.split('.')
+            return parts.size == 4 && parts.all { part ->
+                part.isNotEmpty() && part.all { it in '0'..'9' } &&
+                    (part == "0" || !part.startsWith('0')) && (part.toIntOrNull()?.let { it in 0..255 } == true)
+            }
+        }
+    }
+}
+
+data class AppRouting(val mode: RoutingMode = RoutingMode.ALL, val packages: Set<String> = emptySet()) {
+    fun valid() = mode == RoutingMode.ALL || packages.isNotEmpty()
+}
+
 data class UserPreferences(
     val core: CoreType = CoreType.XRAY,
     val language: AppLanguage = AppLanguage.PERSIAN,
@@ -35,6 +63,8 @@ data class UserPreferences(
     val selectedServerId: Long? = null,
     val lastSyncTimeMillis: Long = 0L,
     val lastSyncError: String? = null,
+    val dns: DnsSettings = DnsSettings(),
+    val routing: AppRouting = AppRouting(),
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -45,6 +75,10 @@ class PreferencesRepository(private val context: Context) {
         val SELECTED_SERVER_ID = longPreferencesKey("selected_server_id")
         val LAST_SYNC_TIME_MILLIS = longPreferencesKey("last_sync_time_millis")
         val LAST_SYNC_ERROR = stringPreferencesKey("last_sync_error")
+        val DNS_PRIMARY = stringPreferencesKey("dns_primary")
+        val DNS_SECONDARY = stringPreferencesKey("dns_secondary")
+        val ROUTING_MODE = stringPreferencesKey("routing_mode")
+        val ROUTING_PACKAGES = stringSetPreferencesKey("routing_packages")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.appDataStore.data.map { prefs ->
@@ -55,7 +89,28 @@ class PreferencesRepository(private val context: Context) {
             selectedServerId = prefs[Keys.SELECTED_SERVER_ID],
             lastSyncTimeMillis = prefs[Keys.LAST_SYNC_TIME_MILLIS] ?: 0L,
             lastSyncError = prefs[Keys.LAST_SYNC_ERROR]?.takeIf { it.isNotBlank() },
+            dns = DnsSettings(prefs[Keys.DNS_PRIMARY] ?: "1.1.1.1", prefs[Keys.DNS_SECONDARY] ?: "8.8.8.8"),
+            routing = AppRouting(
+                RoutingMode.entries.firstOrNull { it.name == prefs[Keys.ROUTING_MODE] } ?: RoutingMode.ALL,
+                prefs[Keys.ROUTING_PACKAGES].orEmpty(),
+            ),
         )
+    }
+
+    suspend fun setDns(dns: DnsSettings) {
+        require(dns.valid())
+        context.appDataStore.edit {
+            it[Keys.DNS_PRIMARY] = dns.primary.trim()
+            it[Keys.DNS_SECONDARY] = dns.secondary.trim()
+        }
+    }
+
+    suspend fun setRouting(routing: AppRouting) {
+        require(routing.valid())
+        context.appDataStore.edit {
+            it[Keys.ROUTING_MODE] = routing.mode.name
+            it[Keys.ROUTING_PACKAGES] = routing.packages
+        }
     }
 
     suspend fun setCore(core: CoreType) {
