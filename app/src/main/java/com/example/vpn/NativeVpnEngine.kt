@@ -24,15 +24,25 @@ class NativeVpnEngine(context: Context) : VpnCoreEngine {
     private var hevRunning = false
     private var provider: NetworkProvider? = null
     private val directory get() = File(app.noBackupFilesDir, "vpn-runtime").apply { mkdirs() }
-    override val isCoreInstalled: Boolean
-        get() = runCatching { Xraybridge.getVersion().isNotBlank() && TProxyService.ensureLoaded() }.getOrDefault(false)
+    override fun isCoreAvailable(core: CoreType): Boolean = runCatching {
+        Xraybridge.getVersion().isNotBlank() && (core != CoreType.XRAY || TProxyService.ensureLoaded())
+    }.getOrDefault(false)
+
+    override fun beginConnection() { mutableStatus.value = VpnConnectionStatus.Connecting }
+    override fun reportFailure(reason: VpnFailure) { mutableStatus.value = VpnConnectionStatus.Error(reason) }
+    override fun reportUnavailable() { mutableStatus.value = VpnConnectionStatus.NotInstalled() }
 
     @Synchronized
     override fun start(config: ServerConfigEntity, tunFd: Int, service: AvatarPingVpnService, core: CoreType) {
         closeResources()
         mutableStatus.value = VpnConnectionStatus.Connecting
+        var failure = VpnFailure.CORE_START
         try {
-            require(tunFd >= 0 && isCoreInstalled)
+            require(tunFd >= 0)
+            if (!isCoreAvailable(core)) {
+                reportUnavailable()
+                return
+            }
             val network = object : NetworkProvider {
                 override fun protectSocket(fd: Long) = service.protect(fd.toInt())
                 override fun networkSnapshot() = service.networkSnapshot()
@@ -41,18 +51,21 @@ class NativeVpnEngine(context: Context) : VpnCoreEngine {
             when (core) {
                 CoreType.XRAY -> {
                     val port = ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+                    failure = VpnFailure.CONFIGURATION
                     val json = CoreConfig.xray(config, port)
+                    Xraybridge.validateConfig(json)
+                    failure = VpnFailure.CORE_START
                     Xraybridge.initEnv(directory.absolutePath, "")
                     Xraybridge.registerSocketProtector(object : SocketProtector {
                         override fun protectSocket(fd: Long) = service.protect(fd.toInt())
                     })
-                    Xraybridge.validateConfig(json)
                     val controller = Xraybridge.newController(object : EventListener {
                         override fun onStateChanged(state: String?, detail: String?) = Unit
                         override fun onLog(level: String?, message: String?) = Unit
                     })
                     xray = controller
                     controller.start(json)
+                    failure = VpnFailure.TUN_BRIDGE
                     val yaml = File(directory, "hevtun.yml")
                     yaml.writeText("""
                         tunnel:
@@ -76,7 +89,9 @@ class NativeVpnEngine(context: Context) : VpnCoreEngine {
                     hevRunning = true
                 }
                 CoreType.SING_BOX -> {
+                    failure = VpnFailure.CONFIGURATION
                     val json = CoreConfig.sing(config)
+                    failure = VpnFailure.CORE_START
                     val controller = Xraybridge.newSingController(directory.absolutePath)
                     sing = controller
                     controller.start(json, tunFd, network)
@@ -85,7 +100,7 @@ class NativeVpnEngine(context: Context) : VpnCoreEngine {
             mutableStatus.value = VpnConnectionStatus.Connected(config.remark)
         } catch (_: Throwable) {
             closeResources()
-            mutableStatus.value = VpnConnectionStatus.Error("VPN core could not start. Check the server configuration.")
+            reportFailure(failure)
         }
     }
 
@@ -95,7 +110,10 @@ class NativeVpnEngine(context: Context) : VpnCoreEngine {
     @Synchronized
     override fun stop() {
         closeResources()
-        if (mutableStatus.value !is VpnConnectionStatus.Error) mutableStatus.value = VpnConnectionStatus.Disconnected
+        if (mutableStatus.value !is VpnConnectionStatus.Error &&
+            mutableStatus.value !is VpnConnectionStatus.NotInstalled) {
+            mutableStatus.value = VpnConnectionStatus.Disconnected
+        }
     }
 
     private fun closeResources() {

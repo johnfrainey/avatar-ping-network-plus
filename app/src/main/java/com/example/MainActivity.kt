@@ -76,6 +76,7 @@ import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.UiEvent
 import com.example.vpn.AvatarPingVpnService
 import com.example.vpn.VpnConnectionStatus
+import com.example.vpn.VpnFailure
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -128,7 +129,11 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
                 action = AvatarPingVpnService.ACTION_START
                 putExtra(AvatarPingVpnService.EXTRA_SERVER_ID, serverId)
             }
-            ContextCompat.startForegroundService(context, serviceIntent)
+            try {
+                ContextCompat.startForegroundService(context, serviceIntent)
+            } catch (_: Exception) {
+                (context.applicationContext as AvatarPingApp).container.vpnCoreEngine.reportFailure(VpnFailure.SERVICE)
+            }
         }
     }
 
@@ -207,6 +212,13 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
                 is UiEvent.SourceRefreshed -> {
                     if (event.success) strings.refreshSourceSuccess else strings.refreshSourceFailed
                 }
+                is UiEvent.QrImported -> when (event.result) {
+                    "ADDED" -> if (strings.language == AppLanguage.PERSIAN) "QR با موفقیت افزوده شد" else "QR imported"
+                    "DUPLICATE" -> strings.duplicateSourceUrlError
+                    else -> if (strings.language == AppLanguage.PERSIAN) "QR حاوی کانفیگ معتبر یا لینک HTTPS نیست" else "QR does not contain a supported config or HTTPS link"
+                }
+                UiEvent.NetworkSettingsSaved -> if (strings.language == AppLanguage.PERSIAN)
+                    "ذخیره شد؛ برای اعمال، دوباره متصل شوید" else "Saved; reconnect to apply"
             }
             snackbarHostState.showSnackbar(msg)
         }
@@ -344,6 +356,7 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
                                 onAddLocalSource = viewModel::addLocalSource,
                                 onClearAddError = viewModel::clearAddSourceError,
                                 onDeleteLocalSource = viewModel::deleteLocalSource,
+                                onImportQr = viewModel::importQr,
                             )
 
                             AppDestination.SETTINGS -> SettingsScreen(
@@ -351,6 +364,8 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
                                 onLanguageChange = viewModel::setLanguage,
                                 onAutoUpdateChange = viewModel::setAutoUpdateOnLaunch,
                                 onCoreChange = viewModel::setCore,
+                                onDnsChange = viewModel::setDns,
+                                onRoutingChange = viewModel::setRouting,
                             )
                         }
                     }

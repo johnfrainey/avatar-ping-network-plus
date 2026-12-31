@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.pm.PackageManager
+import com.example.data.local.RoutingMode
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -62,25 +64,55 @@ class AvatarPingVpnService : VpnService() {
         val id = intent.getLongExtra(EXTRA_SERVER_ID, -1)
         val ticket = generation.incrementAndGet()
         val notification = notification(getString(R.string.vpn_notification_title))
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(1001, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(1001, notification)
+        } catch (_: Exception) {
+            engine.reportFailure(VpnFailure.SERVICE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        engine.beginConnection()
         scope.launch {
-            val server = container.database.appDao().getServerById(id)
-            val core = container.preferencesRepository.preferencesFlow.first().core
+            val server = try { container.database.appDao().getServerById(id) } catch (_: Exception) { null }
+            val preferences = try { container.preferencesRepository.preferencesFlow.first() } catch (_: Exception) { null }
+            val core = preferences?.core
             synchronized(lock) {
                 if (ticket != generation.get()) return@synchronized
                 engine.stop()
                 runCatching { tun?.close() }; tun = null
-                if (server == null || !engine.isCoreInstalled) {
+                if (server == null || preferences == null || core == null || !engine.isCoreAvailable(core)) {
+                    when {
+                        server == null -> engine.reportFailure(VpnFailure.SERVER_NOT_FOUND)
+                        core == null -> engine.reportFailure(VpnFailure.SERVICE)
+                        else -> engine.reportUnavailable()
+                    }
                     stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
                     return@synchronized
                 }
+                engine.beginConnection()
                 try {
-                    tun = Builder().setSession(getString(R.string.app_name)).setMtu(1500)
+                    val builder = Builder().setSession(getString(R.string.app_name)).setMtu(1500)
                         .addAddress("10.8.0.2", 24).addRoute("0.0.0.0", 0)
                         .addAddress("fd00:8::2", 64).addRoute("::", 0)
-                        .addDnsServer("1.1.1.1").establish()
-                        ?: error("VPN permission unavailable")
+                    require(preferences.dns.valid() && preferences.routing.valid())
+                    preferences.dns.addresses().forEach { builder.addDnsServer(it) }
+                    val routing = preferences.routing
+                    if (routing.mode != RoutingMode.ALL) {
+                        var applied = 0
+                        routing.packages.forEach { packageName ->
+                            try {
+                                if (routing.mode == RoutingMode.ONLY_SELECTED) builder.addAllowedApplication(packageName)
+                                else builder.addDisallowedApplication(packageName)
+                                applied++
+                            } catch (_: PackageManager.NameNotFoundException) {
+                                // An application may have been uninstalled since settings were saved.
+                            }
+                        }
+                        // Never fall back silently to routing every app in allow-list mode.
+                        require(routing.mode != RoutingMode.ONLY_SELECTED || applied > 0)
+                    }
+                    tun = builder.establish() ?: error("VPN permission unavailable")
                     engine.start(server, tun!!.fd, this@AvatarPingVpnService, core)
                     if (engine.status.value !is VpnConnectionStatus.Connected) {
                         runCatching { tun?.close() }; tun = null
@@ -89,6 +121,7 @@ class AvatarPingVpnService : VpnService() {
                 } catch (_: Exception) {
                     runCatching { tun?.close() }; tun = null
                     engine.stop()
+                    engine.reportFailure(VpnFailure.TUN)
                     stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
                 }
             }

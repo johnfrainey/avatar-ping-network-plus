@@ -81,6 +81,14 @@ interface AppDao {
     suspend fun updateServerLatency(serverId: Long, latencyMs: Int, timestamp: Long)
 
     @Transaction
+    suspend fun insertDirectConfig(source: SubscriptionSourceEntity, server: ServerConfigEntity): Long {
+        val id = insertSource(source)
+        if (id == -1L) return id
+        check(insertServersIgnore(listOf(server.copy(sourceId = id))).single() != -1L)
+        return id
+    }
+
+    @Transaction
     suspend fun replaceServersForSource(sourceId: Long, newServers: List<ServerConfigEntity>): Int {
         val previous = getServersForSource(sourceId).associateBy { it.fingerprint }
         val incoming = newServers.distinctBy { it.fingerprint }

@@ -29,6 +29,6 @@ object Config {
     const val TCP_PING_MAX_CONCURRENCY: Int = 12
     const val TCP_PING_UNREACHABLE_MS: Int = -1
 
-    const val APP_VERSION_NAME: String = "1.1"
+    val APP_VERSION_NAME: String = BuildConfig.VERSION_NAME
     const val SUPPORTED_SCHEMA_VERSION: Int = 1
 }

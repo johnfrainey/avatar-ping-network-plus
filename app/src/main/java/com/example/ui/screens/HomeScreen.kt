@@ -76,6 +76,7 @@ import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberBg
 import com.example.ui.viewmodel.MainUiState
 import com.example.vpn.VpnConnectionStatus
+import com.example.ui.i18n.vpnFailureMessage
 
 @Composable
 fun HomeScreen(
@@ -232,6 +233,15 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+            (uiState.vpnStatus as? VpnConnectionStatus.Error)?.let { failure ->
+                Text(
+                    text = strings.vpnFailureMessage(failure.reason) + " (" + failure.reason.name + ")",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp).testTag("vpn_error_detail"),
                 )
             }
 
@@ -468,40 +478,41 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Honest Skeleton Core notice card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = WarningAmberBg.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.Top,
+            // A missing native core is shown only when it was actually unavailable.
+            if (uiState.vpnStatus is VpnConnectionStatus.NotInstalled) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = WarningAmberBg.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = WarningAmber,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = strings.coreNotInstalledBannerTitle,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = WarningAmber,
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = WarningAmber,
+                            modifier = Modifier.size(18.dp),
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = strings.coreNotInstalledBannerBody,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = strings.coreNotInstalledBannerTitle,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = WarningAmber,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = strings.coreNotInstalledBannerBody,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                            )
+                        }
                     }
                 }
             }
-
             Spacer(modifier = Modifier.height(16.dp))
         }
     }

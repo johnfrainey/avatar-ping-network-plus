@@ -62,10 +62,19 @@ jobs:
         run: bash scripts/verify-native.sh
       - name: Test and build preview
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          XRAY_CONFIG_TEST_DIR: ${{ runner.temp }}/xray-config-fixtures
         run: |
+          mkdir -p "$XRAY_CONFIG_TEST_DIR"
           bash scripts/run-gradle.sh :app:assembleDebug :app:testDebugUnitTest
           # Build and test the release variant without production signing secrets on CI.
           bash scripts/run-gradle.sh :app:testReleaseUnitTest :app:assembleRelease
+      - name: Validate Android-generated configs with native Xray
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          XRAY_CONFIG_TEST_DIR: ${{ runner.temp }}/xray-config-fixtures
+        working-directory: native/bridge
+        run: go test -ldflags=-checklinkname=0 -tags 'with_quic,with_utls,with_gvisor,badlinkname,tfogo_checklinkname0,http2legacy' -run '^TestAndroidGeneratedXrayConfigs$' -count=1 ./...
       - uses: actions/upload-artifact@v4
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
