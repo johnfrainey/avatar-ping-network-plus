@@ -68,6 +68,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
+    val uriHandler = LocalUriHandler.current
 
     Column(
         modifier = modifier
@@ -176,7 +177,7 @@ fun SettingsScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             runCatching {
-                                LocalUriHandler.current.openUri("https://github.com/johnfrainey/avatar-ping-network-plus/releases/latest")
+                                uriHandler.openUri("https://github.com/johnfrainey/avatar-ping-network-plus/releases/latest")
                             }
                         }
                         .padding(14.dp),
