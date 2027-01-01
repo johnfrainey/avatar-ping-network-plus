@@ -17,6 +17,7 @@ import com.example.data.repository.VpnDataRepository
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +44,20 @@ class ManagedAccountTest {
         assertNull(AccountApi.parseSummary(json).remaining)
     }
 
+    @Test fun combinedSnapshotValidatesQuotaAndDisallowsInactiveConfigs() {
+        val summary = JSONObject().put("email", "user@example.test").put("status", "active")
+            .put("initial_grant_bytes", 5 * gib).put("quota_bytes", 5 * gib)
+            .put("used_bytes", 0).put("remaining_bytes", 5 * gib).put("payments_enabled", true)
+        val json = JSONObject().put("summary", summary).put("configs", JSONArray().put(managed))
+        val snapshot = AccountApi.parseSnapshot(json)
+        assertEquals(5 * gib, snapshot.summary.remaining ?: -1L)
+        assertEquals(listOf(managed), snapshot.configs)
+        summary.put("status", "disabled")
+        assertThrows(AccountApiException::class.java) { AccountApi.parseSnapshot(json) }
+        json.put("configs", JSONArray())
+        assertTrue(AccountApi.parseSnapshot(json).configs.isEmpty())
+    }
+
     @Test fun invoiceParserRejectsUntrustedOrMismatchedInvoiceFields() {
         val valid = JSONObject().put("id", "a".repeat(48)).put("asset", "TRX")
             .put("network", "TRON").put("destination", "T".repeat(34))
@@ -56,6 +71,11 @@ class ManagedAccountTest {
         valid.put("network", "Dogecoin")
         assertThrows(AccountApiException::class.java) { AccountApi.parseInvoice(valid) }
         valid.put("network", "TRON").put("amount", "0.1")
+        assertThrows(AccountApiException::class.java) { AccountApi.parseInvoice(valid) }
+        valid.put("asset", "DOGE").put("network", "Dogecoin")
+            .put("destination", "D".repeat(34)).put("amount", "21.40488502")
+        assertEquals("DOGE", AccountApi.parseInvoice(valid).asset)
+        valid.put("amount", "21.404885")
         assertThrows(AccountApiException::class.java) { AccountApi.parseInvoice(valid) }
     }
 

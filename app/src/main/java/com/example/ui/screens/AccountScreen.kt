@@ -160,9 +160,22 @@ fun AccountScreen(
                                 enabled = !state.loading, modifier = Modifier.fillMaxWidth().testTag("payment_create_invoice")) {
                                 Text(tr("ایجاد فاکتور", "Create invoice"))
                             }
+                            state.paymentError?.let { error ->
+                                Text(when (error) {
+                                    "invoice_already_open" -> tr(
+                                        "یک فاکتور باز دارید. برای تغییر شبکه یا بسته تا انقضای آن صبر کنید.",
+                                        "An invoice is already open. Wait for it to expire before changing the network or plan.")
+                                    "quote_unavailable" -> tr("نرخ ارز موقتاً در دسترس نیست. دوباره تلاش کنید.",
+                                        "The coin price is temporarily unavailable. Please retry.")
+                                    "try_later" -> tr("تعداد درخواست‌ها بیش از حد مجاز است. کمی صبر کنید.",
+                                        "Too many requests. Please try again later.")
+                                    else -> tr("درخواست پرداخت انجام نشد. دوباره تلاش کنید.", "Payment request failed. Please retry.")
+                                }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                            }
                             state.invoice?.let { invoice ->
                                 Text(tr("فاکتور پرداخت", "Payment invoice"), style = MaterialTheme.typography.titleSmall)
-                                Text(invoice.amount + " " + invoice.asset, style = MaterialTheme.typography.headlineSmall)
+                                Text(invoice.amount + " " + invoice.asset,
+                                    style = MaterialTheme.typography.headlineSmall.copy(textDirection = TextDirection.Ltr))
                                 Text(tr("ارزش دلاری", "USD value") + ": " + invoice.priceUsd)
                                 Text(tr("بسته: ", "Plan: ") + invoice.planGib + if (fa) " گیگابایت" else " GiB")
                                 Text(tr("شبکه: ", "Network: ") + invoice.network)

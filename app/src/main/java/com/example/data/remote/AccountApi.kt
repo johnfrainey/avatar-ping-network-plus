@@ -20,6 +20,8 @@ data class AccountSummary(
     val paymentsEnabled: Boolean,
 )
 
+data class AccountSnapshot(val summary: AccountSummary, val configs: List<String>)
+
 data class PaymentInvoice(
     val id: String,
     val asset: String,
@@ -32,8 +34,9 @@ data class PaymentInvoice(
     val state: String,
 )
 
-class AccountApiException(val status: Int, val errorCode: String) :
-    Exception("Account API request failed")
+class AccountApiException(
+    val status: Int, val errorCode: String, val activeInvoice: PaymentInvoice? = null,
+) : Exception("Account API request failed")
 
 /** The only API origin is the owner's HTTPS backend, never the admin panel. */
 class AccountApi {
@@ -49,7 +52,7 @@ class AccountApi {
     private val allowedErrors = setOf(
         "invalid_email", "invalid_code", "try_later", "mail_unavailable",
         "authentication_required", "panel_unavailable", "provisioning_required",
-        "invalid_invoice_request", "json_required", "not_found",
+        "invalid_invoice_request", "invoice_already_open", "quote_unavailable", "json_required", "not_found",
     )
 
     private suspend fun request(path: String, token: String? = null, body: JSONObject? = null): JSONObject =
@@ -70,7 +73,10 @@ class AccountApi {
                 }
                 if (!response.isSuccessful) {
                     val code = result.optString("error").takeIf { it in allowedErrors } ?: "request_failed"
-                    throw AccountApiException(response.code, code)
+                    val activeInvoice = if (response.code == 409 && code == "invoice_already_open") {
+                        result.optJSONObject("invoice")?.let { parseInvoice(it) }
+                    } else null
+                    throw AccountApiException(response.code, code, activeInvoice)
                 }
                 result
             }
@@ -112,19 +118,42 @@ class AccountApi {
         return parseInvoice(request("/v1/payments/invoices/$invoiceId", token))
     }
 
-    suspend fun configs(token: String): List<String> {
-        val array = request("/v1/account/configs", token).getJSONArray("configs")
-        if (array.length() > 100) throw AccountApiException(200, "invalid_response")
-        return (0 until array.length()).map { i ->
-            array.getString(i).also { value ->
-                if (value.length > 32768 || !value.startsWith("vless://") || value.contains('\n') || value.contains('\r')) {
-                    throw AccountApiException(200, "invalid_response")
-                }
-            }
+    suspend fun configs(token: String): List<String> = parseConfigs(request("/v1/account/configs", token))
+
+    suspend fun snapshot(token: String): AccountSnapshot {
+        // Only fall back on an older backend that doesn't know the new route.
+        try {
+            return parseSnapshot(request("/v1/account/snapshot", token))
+        } catch (e: AccountApiException) {
+            if (e.status != 404) throw e
         }
+        val summary = status(token)
+        val configs = if (summary.status == "active" && (summary.remaining ?: 0) > 0) configs(token) else emptyList()
+        return AccountSnapshot(summary, configs)
     }
 
     companion object {
+        internal fun parseSnapshot(json: JSONObject): AccountSnapshot {
+            val summary = parseSummary(json.getJSONObject("summary"))
+            val configs = parseConfigs(json)
+            if ((summary.status != "active" || (summary.remaining ?: 0) <= 0) && configs.isNotEmpty()) {
+                throw AccountApiException(200, "invalid_response")
+            }
+            return AccountSnapshot(summary, configs)
+        }
+
+        private fun parseConfigs(json: JSONObject): List<String> {
+            val array = json.getJSONArray("configs")
+            if (array.length() > 100) throw AccountApiException(200, "invalid_response")
+            return (0 until array.length()).map { i ->
+                array.getString(i).also { value ->
+                    if (value.length > 32768 || !value.startsWith("vless://") || value.contains('\n') || value.contains('\r')) {
+                        throw AccountApiException(200, "invalid_response")
+                    }
+                }
+            }
+        }
+
         internal fun parseSummary(json: JSONObject): AccountSummary {
             fun amount(name: String): Long {
                 val value = json.get(name)

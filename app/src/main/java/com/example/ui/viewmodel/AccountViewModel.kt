@@ -25,6 +25,7 @@ data class AccountUiState(
     val configCount: Int = 0,
     val invoice: PaymentInvoice? = null,
     val error: String? = null,
+    val paymentError: String? = null,
 )
 
 class AccountViewModel(
@@ -99,23 +100,26 @@ class AccountViewModel(
     fun createInvoice(planGib: Int, asset: String) {
         if (planGib !in setOf(50, 100) || asset !in setOf("TRX", "DOGE")) return
         if (_state.value.summary?.paymentsEnabled != true) {
-            _state.value = _state.value.copy(error = "payments_disabled")
+            _state.value = _state.value.copy(paymentError = "payments_disabled")
             return
         }
-        launchAction {
+        launchAction(paymentOnly = true) {
             val current = token ?: throw AccountApiException(401, "authentication_required")
             val created = api.createInvoice(current, planGib, asset)
-            _state.value = _state.value.copy(invoice = created, error = null)
+            _state.value = _state.value.copy(invoice = created, paymentError = null)
         }
     }
 
     fun refreshInvoice() {
         val current = token ?: return
         val id = _state.value.invoice?.id ?: return
-        launchAction {
+        launchAction(paymentOnly = true) {
             val updated = api.invoiceStatus(current, id)
             _state.value = _state.value.copy(invoice = updated)
-            if (updated.state == "credited") refreshInternal()
+            if (updated.state == "credited") {
+                try { refreshInternal() } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { fail(e) }
+            }
         }
     }
 
@@ -123,15 +127,13 @@ class AccountViewModel(
         val current = token ?: return
         // Do not show cached quota/configs as fresh when the API is unreachable.
         _state.value = _state.value.copy(summary = null, configCount = 0)
-        var summary = api.status(current)
-        if (summary.status == "not_provisioned") {
+        var snapshot = api.snapshot(current)
+        if (snapshot.summary.status == "not_provisioned") {
             api.provision(current)
-            summary = api.status(current)
+            snapshot = api.snapshot(current)
         }
-        val configs = if (summary.status == "active" && (summary.remaining ?: 0) > 0) {
-            api.configs(current)
-        } else emptyList()
-        val count = repository.replaceManagedConfigs(configs)
+        val summary = snapshot.summary
+        val count = repository.replaceManagedConfigs(snapshot.configs)
         _state.value = _state.value.copy(signedIn = true, email = summary.email,
             summary = summary, configCount = count)
     }
@@ -178,12 +180,23 @@ class AccountViewModel(
             error = apiError?.errorCode ?: "network_error")
     }
 
-    private fun launchAction(action: suspend () -> Unit) {
+    private fun launchAction(paymentOnly: Boolean = false, action: suspend () -> Unit) {
         if (_state.value.loading) return
-        _state.value = _state.value.copy(loading = true, error = null)
+        _state.value = _state.value.copy(loading = true, error = null, paymentError = null)
         viewModelScope.launch {
             try { action() } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { fail(e) }
+            catch (e: Exception) {
+                val apiError = e as? AccountApiException
+                if (paymentOnly && apiError?.status != 401 && apiError?.status != 403) {
+                    // A payment conflict or provider outage is not an account failure.
+                    _state.value = _state.value.copy(
+                        invoice = apiError?.activeInvoice ?: _state.value.invoice,
+                        paymentError = apiError?.errorCode ?: "network_error",
+                    )
+                } else {
+                    fail(e)
+                }
+            }
             finally { _state.value = _state.value.copy(loading = false) }
         }
     }
