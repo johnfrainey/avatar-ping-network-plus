@@ -106,6 +106,13 @@ addresses, a CoinGecko Demo key, and a TronGrid key. The Dogecoin adapter uses
 BlockCypher's public read API. The app accepts only `plan_gib` and `asset`;
 price, destination, chain evidence and quota are server-derived.
 
+Before enabling either payment flag, copy the provider keys and the two receiving
+addresses into the root-owned server environment file (GitHub Actions Secrets do
+not automatically reach the VPS). Run `python3 payment_preflight.py` from the
+backend directory as the service account with that environment loaded. This is
+read-only: it checks address formats, fresh CoinGecko quotes and provider history
+API reachability; it does not test a real transfer or panel quota adjustment.
+
 * `POST /v1/payments/invoices` with `{\"plan_gib\":50,\"asset\":\"TRX\"}`
   or plan 100 / asset `DOGE`; requires the account session and is rate-limited.
 * `GET /v1/payments/invoices/<invoice_id>` returns only that account's invoice
