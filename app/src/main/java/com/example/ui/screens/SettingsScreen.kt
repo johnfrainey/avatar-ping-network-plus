@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sync
@@ -36,7 +39,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.example.Config
 import com.example.data.local.AppLanguage
@@ -167,6 +174,13 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsCard(
+                icon = Icons.Rounded.SupportAgent,
+                title = if (strings.language == AppLanguage.PERSIAN) "پشتیبانی" else "Support",
+            ) {
+                SupportContactRows(persian = strings.language == AppLanguage.PERSIAN)
+            }
+
             // About card
             SettingsCard(
                 icon = Icons.Rounded.Info,
@@ -267,3 +281,83 @@ private fun LanguageOptionRow(
         )
     }
 }
+
+/** Only public support contacts; no payment or panel credentials. */
+@Composable
+private fun SupportContactRows(persian: Boolean) {
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+
+    val contacts = listOf(
+        SupportContact(
+            if (persian) "ایمیل پشتیبانی" else "Support email",
+            "avatarpings@gmail.com",
+            "mailto:avatarpings@gmail.com",
+            "support_email",
+        ),
+        SupportContact(
+            if (persian) "پشتیبانی تلگرام" else "Telegram support",
+            "@avatar_ping",
+            "https://t.me/avatar_ping",
+            "support_telegram",
+        ),
+        SupportContact(
+            if (persian) "کانال تلگرام" else "Telegram channel",
+            "@avatarping",
+            "https://t.me/avatarping",
+            "support_channel",
+        ),
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        contacts.forEach { contact ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .testTag(contact.testTag)
+                    .clickable(role = Role.Button) {
+                        try {
+                            uriHandler.openUri(contact.uri)
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                context,
+                                if (persian) "برنامه‌ای برای باز کردن لینک پیدا نشد" else "No app available to open this link",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                    .padding(horizontal = 4.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = contact.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = contact.display,
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                        color = CyanPrimary,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+private data class SupportContact(
+    val label: String,
+    val display: String,
+    val uri: String,
+    val testTag: String,
+)
