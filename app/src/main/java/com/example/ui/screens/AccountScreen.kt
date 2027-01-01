@@ -139,11 +139,11 @@ fun AccountScreen(
                             Text(tr("خرید و شارژ حجم", "Buy data"), style = MaterialTheme.typography.titleMedium)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(selected = selectedPlan == 50, onClick = { selectedPlan = 50 })
-                                Text(tr("۵۰ گیگابایت — ۱ دلار", "50 GiB — $1"))
+                                Text(tr("۵۰ گیگابایت — ۱ دلار", "50 GiB — USD 1"))
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(selected = selectedPlan == 100, onClick = { selectedPlan = 100 })
-                                Text(tr("۱۰۰ گیگابایت — ۲ دلار", "100 GiB — $2"))
+                                Text(tr("۱۰۰ گیگابایت — ۲ دلار", "100 GiB — USD 2"))
                             }
                             Text(tr("شبکه پرداخت", "Payment network"), style = MaterialTheme.typography.labelLarge)
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,7 +161,7 @@ fun AccountScreen(
                             state.invoice?.let { invoice ->
                                 Text(tr("فاکتور پرداخت", "Payment invoice"), style = MaterialTheme.typography.titleSmall)
                                 Text(invoice.amount + " " + invoice.asset, style = MaterialTheme.typography.headlineSmall)
-                                Text(tr("ارزش دلاری: $", "USD value: $") + invoice.priceUsd)
+                                Text(tr("ارزش دلاری", "USD value") + ": " + invoice.priceUsd)
                                 Text(tr("بسته: ", "Plan: ") + invoice.planGib + if (fa) " گیگابایت" else " GiB")
                                 Text(tr("شبکه: ", "Network: ") + invoice.network)
                                 Text(invoice.destination, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
