@@ -160,6 +160,11 @@ class AccountViewModel(
         }
         val summary = snapshot.summary
         val count = repository.replaceManagedConfigs(snapshot.configs)
+        if (summary.quota != null) {
+            val quotaGb = summary.quota.toDouble() / (1024.0 * 1024.0 * 1024.0)
+            val label = "Avatar Ping • %.2f GB".format(java.util.Locale.ROOT, quotaGb)
+            repository.updateManagedSourceLabel(label)
+        }
         _state.value = _state.value.copy(signedIn = true, email = summary.email,
             summary = summary, configCount = count)
     }

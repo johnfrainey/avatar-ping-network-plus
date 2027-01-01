@@ -34,6 +34,9 @@ interface AppDao {
     @Query("UPDATE subscription_sources SET enabled = :enabled WHERE id = :sourceId")
     suspend fun setSourceEnabled(sourceId: Long, enabled: Boolean)
 
+    @Query("UPDATE subscription_sources SET name = :name WHERE url = :url")
+    suspend fun updateSourceNameByUrl(url: String, name: String)
+
     @Query("UPDATE subscription_sources SET serverCount = :count, lastUpdatedMillis = :timestamp, lastError = :error WHERE id = :sourceId")
     suspend fun updateSourceSyncMeta(sourceId: Long, count: Int, timestamp: Long, error: String?)
 
