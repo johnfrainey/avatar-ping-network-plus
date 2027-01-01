@@ -40,6 +40,8 @@ import com.example.data.local.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.viewmodel.AccountUiState
 import java.util.Locale
+import java.util.Date
+import java.text.DateFormat
 
 @Composable
 fun AccountScreen(
@@ -164,6 +166,8 @@ fun AccountScreen(
                                 Text(tr("ارزش دلاری", "USD value") + ": " + invoice.priceUsd)
                                 Text(tr("بسته: ", "Plan: ") + invoice.planGib + if (fa) " گیگابایت" else " GiB")
                                 Text(tr("شبکه: ", "Network: ") + invoice.network)
+                                Text(tr("مهلت پرداخت: ", "Payment expires: ") +
+                                    DateFormat.getDateTimeInstance().format(Date(invoice.expiresAt * 1000L)))
                                 Text(invoice.destination, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
                                 OutlinedButton(onClick = {
                                     clipboard.setText(AnnotatedString(invoice.destination))
