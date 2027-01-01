@@ -16,7 +16,8 @@ from email.message import EmailMessage
 from http import HTTPStatus
 
 from panel import Panel, PanelError
-from payment_ledger import PaymentError
+from payment_ledger import OpenInvoiceError, PaymentError
+from payment_providers import ProviderError
 
 GIB = 1024 ** 3
 OTP_TTL = 600
@@ -309,13 +310,20 @@ class Service:
                       upload_bytes=up, download_bytes=down)
         return result
 
+    def _active_configs(self, account, status):
+        if status["status"] != "active" or status["remaining_bytes"] <= 0:
+            return []
+        return self.panel.links(account)
+
     def configs(self, account):
         if not account["provisioned"]:
             raise ApiError(409, "provisioning_required")
+        return {"configs": self._active_configs(account, self.account_status(account))}
+
+    def snapshot(self, account):
+        # One fresh identity/quota check and at most one link request.
         status = self.account_status(account)
-        if status["status"] != "active" or status["remaining_bytes"] <= 0:
-            return {"configs": []}
-        return {"configs": self.panel.links(account)}
+        return {"summary": status, "configs": self._active_configs(account, status)}
 
 
 def create_app(service, trust_local_proxy=False, payment_runtime=None):
@@ -353,6 +361,9 @@ def create_app(service, trust_local_proxy=False, payment_runtime=None):
             elif method == "GET" and path == "/v1/account":
                 result = service.account_status(service.authenticate(auth))
                 result["payments_enabled"] = payment_runtime is not None
+            elif method == "GET" and path == "/v1/account/snapshot":
+                result = service.snapshot(service.authenticate(auth))
+                result["summary"]["payments_enabled"] = payment_runtime is not None
             elif method == "GET" and path == "/v1/account/configs":
                 result = service.configs(service.authenticate(auth))
             elif payment_runtime is not None and method == "POST" and path == "/v1/payments/invoices":
@@ -369,15 +380,25 @@ def create_app(service, trust_local_proxy=False, payment_runtime=None):
                 except (ValueError, UnicodeError):
                     raise ApiError(400, "invalid_json") from None
                 now = int(service.clock())
+                # Limit all requests by IP, but only new invoice attempts consume
+                # the account's creation budget. Reopening an invoice needs no quote.
                 with service.store.transaction() as db:
-                    allowed = all((
-                        service.rate(db, "invoice:account:" + account["id"], now, 3, 3600),
-                        service.rate(db, "invoice:ip:" + ip, now, 10, 3600),
-                    ))
-                    if not allowed:
-                        raise ApiError(429, "try_later")
+                    allowed = service.rate(db, "invoice:ip:" + ip, now, 10, 3600)
+                if not allowed:
+                    raise ApiError(429, "try_later")
                 try:
-                    result = payment_runtime.create_invoice(account, body)
+                    result = payment_runtime.existing_invoice(account, body)
+                    if result is None:
+                        with service.store.transaction() as db:
+                            allowed = service.rate(db, "invoice:account:" + account["id"], now, 3, 3600)
+                        if not allowed:
+                            raise ApiError(429, "try_later")
+                        result = payment_runtime.create_invoice(account, body)
+                except OpenInvoiceError as exc:
+                    status, result = 409, {"error": "invoice_already_open",
+                                            "invoice": payment_runtime.public_invoice(exc.invoice)}
+                except ProviderError:
+                    raise ApiError(503, "quote_unavailable") from None
                 except PaymentError:
                     raise ApiError(400, "invalid_invoice_request") from None
             elif payment_runtime is not None and method == "GET" and path.startswith("/v1/payments/invoices/"):

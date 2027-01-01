@@ -88,6 +88,24 @@ class AccountTests(unittest.TestCase):
         self.panel.counters[a["panel_email"]]["down"] = 10 * GIB
         self.assertEqual(self.service.configs(a)["configs"], [])
 
+    def test_snapshot_checks_panel_once_and_never_returns_inactive_links(self):
+        auth = self.sign_in()
+        account = self.service.authenticate(auth)
+        self.assertEqual(self.service.snapshot(account)["configs"], [])
+        self.service.provision(account)
+        account = self.service.authenticate(auth)
+        from unittest.mock import patch
+        with patch.object(self.panel, "lookup", wraps=self.panel.lookup) as lookup, \
+             patch.object(self.panel, "traffic", wraps=self.panel.traffic) as traffic, \
+             patch.object(self.panel, "links", wraps=self.panel.links) as links:
+            snap = self.service.snapshot(account)
+            self.assertEqual(snap["summary"]["remaining_bytes"], 5 * GIB)
+            self.assertEqual(len(snap["configs"]), 1)
+            self.assertEqual((lookup.call_count, traffic.call_count, links.call_count), (1, 1, 1))
+            self.panel.counters[account["panel_email"]]["down"] = 5 * GIB
+            self.assertEqual(self.service.snapshot(account)["configs"], [])
+            self.assertEqual(links.call_count, 1)
+
     def test_relogin_keeps_identity_and_original_grant(self):
         old = self.service.authenticate(self.sign_in())
         self.service.provision(old)
@@ -175,6 +193,11 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(call("POST", "/v1/account/provision")[0], 401)
         self.assertEqual(call("POST", "/v1/account/provision", token_a)[0], 200)
         self.assertEqual(call("GET", "/v1/account", token_b)[1]["status"], "not_provisioned")
+        self.assertEqual(call("GET", "/v1/account/snapshot")[0], 401)
+        self.assertEqual(call("GET", "/v1/account/snapshot", token_b)[1]["configs"], [])
+        snapshot = call("GET", "/v1/account/snapshot", token_a)[1]
+        self.assertFalse(snapshot["summary"]["payments_enabled"])
+        self.assertEqual(len(snapshot["configs"]), 1)
         self.assertEqual(call("GET", "/v1/account/configs", token_b)[0], 409)
         a = self.service.authenticate(token_a)
         cfg = call("GET", "/v1/account/configs", token_a)

@@ -25,6 +25,12 @@ class PaymentError(ValueError):
     pass
 
 
+class OpenInvoiceError(PaymentError):
+    def __init__(self, invoice):
+        super().__init__("an open invoice already exists")
+        self.invoice = dict(invoice)
+
+
 def validate_address(asset, address):
     if (asset not in UNITS or not isinstance(address, str) or
             not 25 <= len(address) <= 40 or any(c not in B58 for c in address)):
@@ -102,6 +108,22 @@ class PaymentLedger:
                 );
             """)
 
+    @staticmethod
+    def _open_invoice(db, account_id, plan_gib, asset, destination, now):
+        previous = db.execute("""SELECT * FROM payment_invoices WHERE account_id=?
+            AND state='awaiting' AND expires_at>=?""", (account_id, now)).fetchone()
+        if previous:
+            if (previous["asset"] == asset and previous["destination"] == destination and
+                    previous["quota_bytes"] == plan_gib * GIB):
+                return dict(previous)
+            raise OpenInvoiceError(previous)
+        return None
+
+    def open_invoice(self, account_id, plan_gib, asset, destination):
+        """Read-only fast path. The write transaction checks again before inserting."""
+        with self.store.connect() as db:
+            return self._open_invoice(db, account_id, plan_gib, asset, destination, int(self.clock()))
+
     def create_invoice(self, account_id, plan_gib, asset, destination, quote):
         """Reserve a never-reused exact amount on a dedicated receiving address.
 
@@ -134,13 +156,9 @@ class PaymentLedger:
             account = db.execute("SELECT provisioned FROM accounts WHERE id=?", (account_id,)).fetchone()
             if not account or account["provisioned"] != 1:
                 raise PaymentError("provisioned account required")
-            previous = db.execute("""SELECT * FROM payment_invoices WHERE account_id=?
-                AND state='awaiting' AND expires_at>=?""", (account_id, now)).fetchone()
+            previous = self._open_invoice(db, account_id, plan_gib, asset, destination, now)
             if previous:
-                if (previous["asset"] == asset and previous["destination"] == destination and
-                        previous["quota_bytes"] == plan_gib * GIB):
-                    return dict(previous)
-                raise PaymentError("an open invoice already exists")
+                return previous
             # Find the first free integer amount without an unbounded loop.
             candidate = base
             for row in db.execute("""SELECT amount_units FROM payment_invoices

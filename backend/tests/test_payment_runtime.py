@@ -14,7 +14,9 @@ from test_payment_ledger import fixture_address
 class Quotes:
     def __init__(self, now):
         self.now = now
+        self.calls = []
     def quote(self, asset):
+        self.calls.append(asset)
         return Quote("0.25", self.now)
 
 class NoopProvider:
@@ -115,13 +117,57 @@ class RuntimeApiTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must be true or false"):
             create_payment_runtime(self.service, env=env)
 
-    def test_invoice_creation_is_rate_limited(self):
+    def test_open_invoice_reuses_without_quotes_and_conflict_can_switch_after_expiry(self):
         app = create_app(self.service, payment_runtime=self.runtime)
+        payload = {"plan_gib": 50, "asset": "TRX"}
+        status, first = self.call(app, "POST", "/v1/payments/invoices", self.auth, payload)
+        self.assertEqual(status, 200)
+        for _ in range(4):
+            self.assertEqual(self.call(app, "POST", "/v1/payments/invoices", self.auth, payload), (200, first))
+        status, conflict = self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                     {"plan_gib": 50, "asset": "DOGE"})
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict["error"], "invoice_already_open")
+        self.assertEqual(conflict["invoice"], first)
+        self.assertEqual(self.runtime.quotes.calls, ["TRX"])
+        self.now += 901
+        self.runtime.quotes.now = self.now
+        status, doge = self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                 {"plan_gib": 50, "asset": "DOGE"})
+        self.assertEqual(status, 200)
+        self.assertEqual(doge["network"], "Dogecoin")
+        self.assertEqual(doge["amount"], "4.00000000")
+        self.assertEqual(self.runtime.quotes.calls, ["TRX", "DOGE"])
+
+    def test_new_invoice_creation_is_rate_limited(self):
+        app = create_app(self.service, payment_runtime=self.runtime)
+        self.now = 100800
         for _ in range(3):
+            self.runtime.quotes.now = self.now
+            self.assertEqual(self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                       {"plan_gib": 50, "asset": "TRX"})[0], 200)
+            self.now += 901
+        self.runtime.quotes.now = self.now
+        self.assertEqual(self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                   {"plan_gib": 50, "asset": "TRX"})[0], 429)
+
+    def test_reopening_invoice_requests_are_still_ip_rate_limited(self):
+        app = create_app(self.service, payment_runtime=self.runtime)
+        for _ in range(10):
             self.assertEqual(self.call(app, "POST", "/v1/payments/invoices", self.auth,
                                        {"plan_gib": 50, "asset": "TRX"})[0], 200)
         self.assertEqual(self.call(app, "POST", "/v1/payments/invoices", self.auth,
                                    {"plan_gib": 50, "asset": "TRX"})[0], 429)
+        self.assertEqual(self.runtime.quotes.calls, ["TRX"])
+
+    def test_quote_outage_has_safe_distinct_error(self):
+        from payment_providers import ProviderError
+        def unavailable(asset):
+            raise ProviderError("not public")
+        self.runtime.quotes.quote = unavailable
+        app = create_app(self.service, payment_runtime=self.runtime)
+        self.assertEqual(self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                   {"plan_gib": 50, "asset": "DOGE"}), (503, {"error": "quote_unavailable"}))
 
 
 if __name__ == "__main__":

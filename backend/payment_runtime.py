@@ -34,15 +34,27 @@ class PaymentRuntime:
         self.credit_enabled = bool(credit_enabled)
         self.credit = CreditReconciler(service, clock=clock) if self.credit_enabled else None
 
-    def create_invoice(self, account, payload):
+    def invoice_selection(self, account, payload):
         if account.get("email") != self.email or not account.get("provisioned"):
             raise PaymentError("payment account is not eligible")
         if not isinstance(payload, dict):
             raise PaymentError("invalid invoice request")
         plan = payload.get("plan_gib")
         asset = payload.get("asset")
-        if type(plan) is not int or plan not in (50, 100) or asset not in UNITS:
+        if type(plan) is not int or plan not in (50, 100) or not isinstance(asset, str) or asset not in UNITS:
             raise PaymentError("unsupported plan or asset")
+        return plan, asset
+
+    def existing_invoice(self, account, payload):
+        plan, asset = self.invoice_selection(account, payload)
+        invoice = self.ledger.open_invoice(account["id"], plan, asset, self.destinations[asset])
+        return self.public_invoice(invoice) if invoice else None
+
+    def create_invoice(self, account, payload):
+        plan, asset = self.invoice_selection(account, payload)
+        previous = self.existing_invoice(account, payload)
+        if previous:
+            return previous
         quote = self.quotes.quote(asset)
         invoice = self.ledger.create_invoice(
             account["id"], plan, asset, self.destinations[asset], quote)
