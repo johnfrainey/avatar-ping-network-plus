@@ -11,6 +11,7 @@ import com.example.data.local.SubscriptionSourceEntity
 import com.example.data.ping.TcpPingTester
 import com.example.data.remote.AccountApi
 import com.example.data.remote.AccountApiException
+import com.example.data.remote.PaymentInvoice
 import com.example.data.remote.SubscriptionFetcher
 import com.example.data.repository.AddSourceResult
 import com.example.data.repository.VpnDataRepository
@@ -30,17 +31,33 @@ class ManagedAccountTest {
     private val personal = "vless://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee@example.test:443?type=tcp"
     private val managed = "vless://11111111-2222-3333-4444-555555555555@example.test:443?type=tcp"
 
-    @Test fun quotaComesFromServerAndPaymentsStayOff() {
+    @Test fun quotaAndPaymentAvailabilityComeFromServer() {
         val json = JSONObject().put("email", "user@example.test").put("status", "active")
             .put("initial_grant_bytes", 10 * gib).put("quota_bytes", 10 * gib)
             .put("used_bytes", 3 * gib).put("remaining_bytes", 7 * gib).put("payments_enabled", true)
         val summary = AccountApi.parseSummary(json)
         assertEquals(7 * gib, summary.remaining ?: -1L)
-        assertFalse(summary.paymentsEnabled)
+        assertTrue(summary.paymentsEnabled)
         json.put("remaining_bytes", 8 * gib)
         assertThrows(AccountApiException::class.java) { AccountApi.parseSummary(json) }
         json.put("status", "not_provisioned")
         assertNull(AccountApi.parseSummary(json).remaining)
+    }
+
+    @Test fun invoiceParserRejectsUntrustedOrMismatchedInvoiceFields() {
+        val valid = JSONObject().put("id", "a".repeat(48)).put("asset", "TRX")
+            .put("network", "TRON").put("destination", "T".repeat(34))
+            .put("amount", "12.345678").put("plan_gib", 50)
+            .put("price_usd", "1.00").put("expires_at", 2000000000L)
+            .put("state", "awaiting")
+        val invoice = AccountApi.parseInvoice(valid)
+        assertEquals("TRX", invoice.asset)
+        assertEquals(50, invoice.planGib)
+        assertEquals("awaiting", invoice.state)
+        valid.put("network", "Dogecoin")
+        assertThrows(AccountApiException::class.java) { AccountApi.parseInvoice(valid) }
+        valid.put("network", "TRON").put("amount", "0.1")
+        assertThrows(AccountApiException::class.java) { AccountApi.parseInvoice(valid) }
     }
 
     @Test fun managedSourcesRequireValidationAndNeverAlterLocalQr() = runBlocking {
