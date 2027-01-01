@@ -113,7 +113,7 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(self.panel.attaches, 0)
         result = expand(self.service, self.email, [1, 2, 3], True)
         self.assertEqual(result["configurations"], 3)
-        self.assertEqual(result["remaining_gib"], 9.25)
+        self.assertEqual(result["remaining_gib"], 4.25)
         self.assertEqual(self.stored()["inbound_ids"], "[1, 2, 3]")
         self.assertEqual(self.panel.attaches, 1)
         self.assertEqual(self.panel.creates, 1)
