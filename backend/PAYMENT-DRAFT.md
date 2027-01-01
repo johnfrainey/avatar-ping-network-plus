@@ -1,10 +1,11 @@
 # Payment backend: closed draft only
 
-**Do not deploy or accept payments from users yet.** The account API still has
-no payment endpoints and reports payments disabled. There is no scheduled
-worker, live configuration, Android payment UI or release change. The payment
-modules are not initialized by the application. All tests use synthetic wallet
-addresses, exchange rates, blockchain results and a simulated panel.
+**Do not deploy or accept payments from users yet.** The branch now contains an
+opt-in authenticated invoice/status API and a singleton worker/systemd template.
+Both payment flags remain false in the environment template. No live provider
+credentials, production addresses, worker activation, Android payment UI or
+release change is included. Tests use synthetic wallet addresses, exchange rates,
+blockchain results and a simulated panel.
 
 ## Approved product contract
 
@@ -41,7 +42,8 @@ addresses, exchange rates, blockchain results and a simulated panel.
    window. DOGE deliberately rejects partial/large history rather than silently
    ignoring transactions. Both verify transaction details before recording an
    intent. Seven-day retry lookback; manual catch-up needed after long delays.
-   Not scheduled. Out-of-window or unmatched payments never create intents.
+   The new singleton worker polls this coordinator only when explicitly enabled.
+   Out-of-window or unmatched payments never create intents.
 4. **Durable quota reconciler.** 3x-ui v3.13.5 controller defines
    `POST /panel/api/clients/bulkAdjust` with `emails` and `addBytes`, an additive
    adjustment. Issue exactly one request, only after recording the original
@@ -66,21 +68,20 @@ address does not give the service access to spending. A late, underpaid,
 overpaid or ambiguous payment requires an authenticated operator review and
 support/refund process. Do not accept production funds with this draft.
 
-## Required before the closed pilot
+## Required before enabling the closed pilot
 
 - Obtain server-side CoinGecko Demo and TronGrid API keys, check their quotas and
   access on the Ubuntu server; do not send API keys over chat, expose them in
   source, Android, or URLs, or share wallet secrets. Configure dedicated public
   addresses only in the server's protected environment.
-- Add authenticated and rate-limited invoice/status endpoints, explicitly
-  disabled by default; distinguish pending, verified/not-yet-credited, credited
-  and operator-review statuses. No API may let a user supply price, destination,
-  confirmation, verified flag or direct quota edit.
-- Wire the watcher and reconciler into a private, singleton, restricted worker.
-  Add secure production error handling, monitoring, reconciliation and backup
-  procedures and controlled tests using actual providers. Test both assets,
-  stale prices, missing/late/incorrect transfers and panel timeout/identity
-  anomalies. Verify no CDN cache and trusted client IP extraction.
+- Review the authenticated, rate-limited invoice/status API and exact status
+  semantics. No API may let a user supply price, destination, confirmation,
+  verified flag or direct quota edit.
+- Install and review the private singleton worker service and environment
+  permissions. Add monitoring, reconciliation and backup procedures and
+  controlled tests using actual providers. Test both assets, stale prices,
+  missing/late/incorrect transfers and panel timeout/identity anomalies. Verify
+  no CDN cache and trusted client IP extraction.
 - Implement Android purchase UI only after the authenticated contract works:
   exact native asset/network and amount, fee notice, expiry, copy/QR and
   confirmation/credit status.
