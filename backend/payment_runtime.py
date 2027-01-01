@@ -116,8 +116,9 @@ def create_payment_runtime(service, *, env=os.environ):
     """Construct only when explicitly enabled; fail closed on partial config."""
     if env.get("PAYMENTS_ENABLED", "").lower() != "true":
         return None
-    if env.get("PAYMENT_CREDIT_ENABLED", "").lower() != "true":
-        raise ValueError("payment invoices require the reviewed credit worker to be enabled")
+    credit_enabled = env.get("PAYMENT_CREDIT_ENABLED", "false").lower() == "true"
+    if env.get("PAYMENT_CREDIT_ENABLED", "false").lower() not in ("true", "false"):
+        raise ValueError("PAYMENT_CREDIT_ENABLED must be true or false")
     email = env.get("PAYMENT_PREVIEW_EMAIL", "").strip().lower()
     if not email or service.allowed_emails is None or service.allowed_emails != frozenset((email,)):
         raise ValueError("payment preview requires exactly one matching ACCOUNT_TEST_EMAILS entry")
@@ -132,4 +133,5 @@ def create_payment_runtime(service, *, env=os.environ):
     quote = CoinGecko(key_cg)
     providers = {"TRX": TronGrid(key_tron), "DOGE": Dogecoin()}
     return PaymentRuntime(service, email=email, destinations=destinations,
-                          quote_provider=quote, providers=providers, credit_enabled=True)
+                          quote_provider=quote, providers=providers,
+                          credit_enabled=credit_enabled)
