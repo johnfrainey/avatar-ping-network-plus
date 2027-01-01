@@ -1,4 +1,4 @@
-"""Operator-only incremental attachment for a closed preview account.
+"""Operator-only single or batched attachment for a closed preview account.
 
 Never exposes an HTTP admin endpoint, resets traffic, creates clients, or changes quota.
 Run with the private systemd environment as the avatar-ping service user.
@@ -81,34 +81,43 @@ def backup_database(store):
 
 
 def expand(service, email, inbound_id, apply=False):
-    if type(inbound_id) is not int or inbound_id <= 0:
-        raise ExpansionError("inbound ID must be a positive integer")
+    requested = [inbound_id] if type(inbound_id) is int else inbound_id
+    if (not isinstance(requested, (list, tuple, set)) or not requested
+            or any(type(i) is not int or i <= 0 for i in requested)):
+        raise ExpansionError("inbound IDs must be positive integers")
     account = read_account(service, email)
     old_ids = parse_ids(account["inbound_ids"])
-    target_ids = old_ids | {inbound_id}
+    target_ids = old_ids | set(requested)
+    additions = target_ids - old_ids
+    # The current Android account API limits returned configurations to 100.
+    if len(target_ids) > 100:
+        raise ExpansionError("preview allows at most 100 inbounds")
     pending = journal_for(service.store, account["id"])
     actual, quota, up, down = snapshot(service, account)
     links = len(service.panel.links(account))
     if pending is None:
         if actual != old_ids:
             raise ExpansionError("unexpected panel attachments; no mutation performed")
-        if inbound_id in old_ids:
-            if links < len(old_ids):
-                raise ExpansionError("not enough valid VLESS configurations")
+        if not additions:
+            if not len(old_ids) <= links <= 100:
+                raise ExpansionError("invalid configuration count")
             return report("already_attached", old_ids, target_ids, actual, quota, up, down, links)
-        if links < len(old_ids):
-            raise ExpansionError("existing configuration links are incomplete")
+        if not len(old_ids) <= links <= 100:
+            raise ExpansionError("existing configuration links are incomplete or exceed preview limit")
     else:
-        if parse_ids(pending["previous_ids"]) != old_ids or pending["new_id"] != inbound_id:
+        # Resume journals created by either the single-ID or batch utility.
+        pending_additions = (parse_ids(pending["new_ids"]) if pending.get("new_ids") else {pending["new_id"]})
+        if parse_ids(pending["previous_ids"]) != old_ids or pending_additions != additions:
             raise ExpansionError("a different expansion is pending; do not start another")
         if not old_ids <= actual <= target_ids:
             raise ExpansionError("unexpected panel attachments during pending expansion")
         if quota != pending["quota"] or up < pending["up"] or down < pending["down"]:
             raise ExpansionError("quota or counter regression; pending record retained; inspect panel")
 
-    inbound = service.panel.inbound(inbound_id)
-    if inbound.get("protocol") != "vless" or inbound.get("enable") is not True:
-        raise ExpansionError("target inbound must be enabled and VLESS")
+    for item in sorted(additions):
+        inbound = service.panel.inbound(item)
+        if inbound.get("protocol") != "vless" or inbound.get("enable") is not True:
+            raise ExpansionError(f"target inbound {item} must be enabled and VLESS")
     if not apply:
         return report("pending_retry" if pending else "ready", old_ids, target_ids, actual, quota, up, down, links)
 
@@ -117,17 +126,23 @@ def expand(service, email, inbound_id, apply=False):
         with service.store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS inbound_expansion (
                 account_id TEXT PRIMARY KEY, previous_ids TEXT NOT NULL, new_id INTEGER NOT NULL,
-                quota INTEGER NOT NULL, up INTEGER NOT NULL, down INTEGER NOT NULL
+                quota INTEGER NOT NULL, up INTEGER NOT NULL, down INTEGER NOT NULL, new_ids TEXT
             )""")
-            db.execute("INSERT INTO inbound_expansion VALUES(?,?,?,?,?,?)",
-                       (account["id"], account["inbound_ids"], inbound_id, quota, up, down))
+            # Earlier installations have the original single-ID table.
+            if "new_ids" not in {row["name"] for row in db.execute("PRAGMA table_info(inbound_expansion)")}:
+                db.execute("ALTER TABLE inbound_expansion ADD COLUMN new_ids TEXT")
+            db.execute("""INSERT INTO inbound_expansion
+                       (account_id,previous_ids,new_id,quota,up,down,new_ids) VALUES(?,?,?,?,?,?,?)""",
+                       (account["id"], account["inbound_ids"], min(additions), quota, up, down,
+                        json.dumps(sorted(additions))))
         pending = journal_for(service.store, account["id"])
 
-    if inbound_id not in actual:
+    missing = target_ids - actual
+    if missing:
         try:
-            service.panel.attach(account["panel_email"], {inbound_id})
+            service.panel.attach(account["panel_email"], missing)
         except PanelError:
-            # It might already have applied; inspect rather than blindly send again.
+            # It might already have applied partially; inspect rather than blindly send again.
             pass
     after_ids, after_quota, after_up, after_down = snapshot(service, account)
     if after_ids != target_ids:
@@ -135,8 +150,8 @@ def expand(service, email, inbound_id, apply=False):
     if after_quota != pending["quota"] or after_up < pending["up"] or after_down < pending["down"]:
         raise ExpansionError("quota or counter regression; journal retained; inspect panel")
     after_links = len(service.panel.links(account))
-    if after_links < len(target_ids):
-        raise ExpansionError("not enough valid VLESS configurations; journal retained")
+    if not len(target_ids) <= after_links <= 100:
+        raise ExpansionError("configuration count incomplete or exceeds preview limit; journal retained")
     with service.store.transaction() as db:
         changed = db.execute("UPDATE accounts SET inbound_ids=? WHERE id=? AND inbound_ids=? AND provisioned=1",
                              (json.dumps(sorted(target_ids)), account["id"], account["inbound_ids"]))
@@ -149,7 +164,9 @@ def expand(service, email, inbound_id, apply=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--email", required=True)
-    parser.add_argument("--add-id", type=int, required=True)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--add-id", type=int, help="one inbound ID")
+    group.add_argument("--add-ids", help="comma-separated approved inbound IDs")
     parser.add_argument("--apply", action="store_true", help="perform the attachment; backend must be stopped")
     args = parser.parse_args()
     try:
@@ -170,7 +187,11 @@ def main():
                               int(os.environ.get("FREE_GIB", "10")),
                               allowed_emails=[e.strip() for e in os.environ.get("ACCOUNT_TEST_EMAILS", "").split(",")
                                               if e.strip()])
-            result = expand(service, args.email, args.add_id, args.apply)
+            try:
+                ids = args.add_id if args.add_id is not None else [int(i.strip()) for i in args.add_ids.split(",")]
+            except (AttributeError, ValueError):
+                raise ExpansionError("enter a comma-separated list of positive inbound IDs") from None
+            result = expand(service, args.email, ids, args.apply)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except ExpansionError as exc:

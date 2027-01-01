@@ -107,6 +107,47 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(expand(self.service, self.email, 2, True)["status"], "attached")
         self.assertEqual(self.panel.attaches, 1)
 
+    def test_batch_expansion_uses_single_attach_and_keeps_same_quota(self):
+        plan = expand(self.service, self.email, [1, 2, 3])
+        self.assertEqual(plan["target_inbounds"], [1, 2, 3])
+        self.assertEqual(self.panel.attaches, 0)
+        result = expand(self.service, self.email, [1, 2, 3], True)
+        self.assertEqual(result["configurations"], 3)
+        self.assertEqual(result["remaining_gib"], 9.25)
+        self.assertEqual(self.stored()["inbound_ids"], "[1, 2, 3]")
+        self.assertEqual(self.panel.attaches, 1)
+        self.assertEqual(self.panel.creates, 1)
+
+    def test_existing_single_id_journal_schema_is_upgraded(self):
+        with self.service.store.transaction() as db:
+            db.execute("""CREATE TABLE inbound_expansion (
+                account_id TEXT PRIMARY KEY, previous_ids TEXT NOT NULL, new_id INTEGER NOT NULL,
+                quota INTEGER NOT NULL, up INTEGER NOT NULL, down INTEGER NOT NULL
+            )""")
+        self.assertEqual(expand(self.service, self.email, [2, 3], True)["configurations"], 3)
+        with self.service.store.connect() as db:
+            names = {row["name"] for row in db.execute("PRAGMA table_info(inbound_expansion)")}
+        self.assertIn("new_ids", names)
+
+    def test_batch_resume_after_partial_attach_does_not_repeat_attached_ids(self):
+        orig = self.panel.attach
+        def partial(email, ids):
+            self.assertEqual(set(ids), {2, 3, 4})
+            orig(email, {2, 3})
+            raise PanelError("partial")
+        self.panel.attach = partial
+        with self.assertRaises(ExpansionError):
+            expand(self.service, self.email, [2, 3, 4], True)
+        self.assertEqual(self.stored()["inbound_ids"], "[1]")
+        j = journal_for(self.service.store, self.account["id"])
+        self.assertEqual(j["new_ids"], "[2, 3, 4]")
+        def retry(email, ids):
+            self.assertEqual(set(ids), {4})
+            orig(email, ids)
+        self.panel.attach = retry
+        self.assertEqual(expand(self.service, self.email, [2, 3, 4], True)["configurations"], 4)
+        self.assertEqual(self.panel.attaches, 2)
+
     def test_reject_wrong_protocol_and_unapproved_email(self):
         self.panel.protocol = "vmess"
         with self.assertRaises(ExpansionError):
