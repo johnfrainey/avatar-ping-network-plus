@@ -20,6 +20,18 @@ data class AccountSummary(
     val paymentsEnabled: Boolean,
 )
 
+data class PaymentInvoice(
+    val id: String,
+    val asset: String,
+    val network: String,
+    val destination: String,
+    val amount: String,
+    val planGib: Int,
+    val priceUsd: String,
+    val expiresAt: Long,
+    val state: String,
+)
+
 class AccountApiException(val status: Int, val errorCode: String) :
     Exception("Account API request failed")
 
@@ -37,6 +49,7 @@ class AccountApi {
     private val allowedErrors = setOf(
         "invalid_email", "invalid_code", "try_later", "mail_unavailable",
         "authentication_required", "panel_unavailable", "provisioning_required",
+        "invalid_invoice_request", "json_required", "not_found",
     )
 
     private suspend fun request(path: String, token: String? = null, body: JSONObject? = null): JSONObject =
@@ -86,6 +99,19 @@ class AccountApi {
 
     suspend fun status(token: String): AccountSummary = parseSummary(request("/v1/account", token))
 
+    suspend fun createInvoice(token: String, planGib: Int, asset: String): PaymentInvoice {
+        if (planGib !in setOf(50, 100) || asset !in setOf("TRX", "DOGE")) {
+            throw AccountApiException(400, "invalid_invoice_request")
+        }
+        return parseInvoice(request("/v1/payments/invoices", token,
+            JSONObject().put("plan_gib", planGib).put("asset", asset)))
+    }
+
+    suspend fun invoiceStatus(token: String, invoiceId: String): PaymentInvoice {
+        if (!invoiceId.matches(Regex("[0-9a-f]{48}"))) throw AccountApiException(400, "invalid_invoice_request")
+        return parseInvoice(request("/v1/payments/invoices/$invoiceId", token))
+    }
+
     suspend fun configs(token: String): List<String> {
         val array = request("/v1/account/configs", token).getJSONArray("configs")
         if (array.length() > 100) throw AccountApiException(200, "invalid_response")
@@ -119,8 +145,34 @@ class AccountApi {
             if (total <= 0 || remaining != (total - used).coerceAtLeast(0L)) {
                 throw AccountApiException(200, "invalid_response")
             }
-            // Payments remain disabled until chain verification is integrated.
-            return AccountSummary(email, status, grant, total, used, remaining, false)
+            val paymentsEnabled = json.optBoolean("payments_enabled", false)
+            return AccountSummary(email, status, grant, total, used, remaining, paymentsEnabled)
+        }
+
+        internal fun parseInvoice(json: JSONObject): PaymentInvoice {
+            val id = json.optString("id")
+            val asset = json.optString("asset")
+            val network = json.optString("network")
+            val destination = json.optString("destination")
+            val amount = json.optString("amount")
+            val plan = json.optInt("plan_gib", -1)
+            val price = json.optString("price_usd")
+            val expires = json.optLong("expires_at", 0L)
+            val state = json.optString("state")
+            val expectedNetwork = if (asset == "TRX") "TRON" else "Dogecoin"
+            val expectedPrice = if (plan == 50) "1.00" else "2.00"
+            if (!id.matches(Regex("[0-9a-f]{48}")) ||
+                asset !in setOf("TRX", "DOGE") ||
+                network != expectedNetwork ||
+                destination.length !in 25..40 ||
+                !amount.matches(Regex("[0-9]+\\.[0-9]{6,8}")) ||
+                plan !in setOf(50, 100) ||
+                price != expectedPrice ||
+                expires <= 0L ||
+                state !in setOf("awaiting", "verified", "credited", "review", "expired")) {
+                throw AccountApiException(200, "invalid_response")
+            }
+            return PaymentInvoice(id, asset, network, destination, amount, plan, price, expires, state)
         }
     }
 }
