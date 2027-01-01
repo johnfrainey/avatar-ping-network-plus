@@ -74,8 +74,8 @@ class CreditTests(unittest.TestCase):
         self.assertEqual(self.panel.rows[self.email]["client"]["subId"], self.account["sub_id"])
         status = self.service.account_status(self.service.authenticate(self.auth))
         self.assertEqual(status["used_bytes"], 2 * GIB)
-        self.assertEqual(status["remaining_bytes"], 58 * GIB)
-        self.assertEqual(status["initial_grant_bytes"], 10 * GIB)
+        self.assertEqual(status["remaining_bytes"], 53 * GIB)
+        self.assertEqual(status["initial_grant_bytes"], 5 * GIB)
         self.assertEqual(self.credit.process(self.paid(100, "bc"*32)), "applied")
         self.assertEqual(self.panel.counters[self.email]["total"], 160 * GIB)
 
@@ -95,7 +95,7 @@ class CreditTests(unittest.TestCase):
         self.assertEqual(self.credit.process(i), "pending_review")
         self.assertEqual(self.credit.process(self.paid(100, "bc"*32)), "blocked_pending_credit")
         self.assertEqual(self.panel.adjustments, 1)
-        self.assertEqual(self.panel.counters[self.email]["total"], 10 * GIB)
+        self.assertEqual(self.panel.counters[self.email]["total"], 5 * GIB)
 
     def test_delayed_panel_commit_can_reconcile_without_retry(self):
         i = self.paid()
@@ -124,8 +124,8 @@ class CreditTests(unittest.TestCase):
         self.panel.rows[self.email]["client"]["totalGB"] = 11 * GIB
         self.assertEqual(self.credit.process(i), "blocked_quota_mismatch")
         self.assertEqual(self.panel.adjustments, 0)
-        self.panel.counters[self.email]["total"] = 10 * GIB
-        self.panel.rows[self.email]["client"]["totalGB"] = 10 * GIB
+        self.panel.counters[self.email]["total"] = 5 * GIB
+        self.panel.rows[self.email]["client"]["totalGB"] = 5 * GIB
         self.panel.counters[self.email]["down"] = GIB
         self.panel.mode = "reset"
         self.assertEqual(self.credit.process(i), "pending_review")
