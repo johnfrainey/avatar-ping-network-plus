@@ -95,10 +95,18 @@ person; aliases, disposable mailboxes and many accounts remain abuse risks.
 ## Payment phase — closed preview only
 
 The branch `feature/payment-api-preview` adds an opt-in invoice facade and a
-singleton polling worker, but production payments remain disabled. The default
-environment template sets `PAYMENTS_ENABLED=false` and
-`PAYMENT_CREDIT_ENABLED=false`; do not change either until provider preflight
-and controlled 3x-ui reconciliation are complete.
+singleton polling worker, but production payments remain disabled. Invoice
+preview and automatic quota credit are now separate controls:
+`PAYMENTS_ENABLED=true` constructs the restricted invoice API and advertises
+`payments_enabled: true`; `PAYMENT_CREDIT_ENABLED=true` separately enables
+the chain watcher and 3x-ui quota reconciler. The latter must remain false
+until provider preflight and controlled 3x-ui reconciliation are complete.
+
+**Invoice-only mode is for closed UI/API testing, not for accepting funds.**
+With `PAYMENTS_ENABLED=true` and `PAYMENT_CREDIT_ENABLED=false`, a single
+allowlisted test account can create and inspect invoices, but no worker will
+monitor transfers or credit quota. Do not send cryptocurrency to these test
+invoices. The worker refuses to start unless credit is explicitly enabled.
 
 When explicitly enabled, the preview requires exactly one matching email in
 `ACCOUNT_TEST_EMAILS` and `PAYMENT_PREVIEW_EMAIL`, both native mainnet receiving
@@ -123,7 +131,7 @@ API reachability; it does not test a real transfer or panel quota adjustment.
 Install `deploy/avatar-ping-payments.service` only after reviewing its user,
 paths, environment file, filesystem permissions and systemd sandbox. The
 worker polls chain providers and invokes the additive quota reconciler; it
-must remain stopped while either payment flag is false. Never run more than
+must remain stopped while `PAYMENT_CREDIT_ENABLED=false`. Never run more than
 one worker. The lock file prevents concurrent local instances.
 
 **Static-address attribution is not production-safe.** Exact amounts can
