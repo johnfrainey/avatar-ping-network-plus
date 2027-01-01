@@ -82,7 +82,7 @@ class AccountTests(unittest.TestCase):
         self.service.provision(a)
         self.assertEqual(self.panel.creates, 1)
         status = self.service.account_status(a)
-        self.assertEqual(status["remaining_bytes"], 7 * GIB)
+        self.assertEqual(status["remaining_bytes"], 2 * GIB)
         self.assertFalse(status["payments_enabled"])
         self.assertEqual(len(self.service.configs(a)["configs"]), 1)
         self.panel.counters[a["panel_email"]]["down"] = 10 * GIB
@@ -96,7 +96,7 @@ class AccountTests(unittest.TestCase):
         new = self.service.authenticate(self.sign_in())
         self.assertEqual(old["id"], new["id"])
         self.assertEqual(old["panel_uuid"], new["panel_uuid"])
-        self.assertEqual(new["grant_bytes"], 10 * GIB)
+        self.assertEqual(new["grant_bytes"], 5 * GIB)
         self.service.provision(new)
         self.assertEqual(self.panel.creates, 1)
 
@@ -200,7 +200,7 @@ class AccountTests(unittest.TestCase):
             self.service.authenticate(outsider)
         self.assertEqual(cm.exception.status, 401)
         allowed = self.service.authenticate(self.sign_in("a@example.test"))
-        self.assertEqual(allowed["grant_bytes"], 10 * GIB)
+        self.assertEqual(allowed["grant_bytes"], 5 * GIB)
         self.service.allowed_emails = frozenset()
         with self.assertRaises(ApiError) as cm:
             self.service.request_code("a@example.test", "192.0.2.1")
