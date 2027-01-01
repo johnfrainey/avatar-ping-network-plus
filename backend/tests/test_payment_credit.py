@@ -102,7 +102,7 @@ class CreditTests(unittest.TestCase):
         self.panel.mode = "lost_before"
         self.assertEqual(self.credit.process(i), "pending_review")
         self.panel.rows[self.email]["client"]["totalGB"] = 55 * GIB
-        self.panel.counters[self.email]["total"] = 60 * GIB
+        self.panel.counters[self.email]["total"] = 55 * GIB
         self.assertEqual(self.credit.process(i), "applied")
         self.assertEqual(self.panel.adjustments, 1)
 
