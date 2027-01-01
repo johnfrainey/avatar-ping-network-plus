@@ -1,0 +1,26 @@
+[Unit]
+Description=Avatar Ping account backend (phase 1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=avatar-ping
+Group=avatar-ping
+WorkingDirectory=/opt/avatar-ping/backend
+EnvironmentFile=/etc/avatar-ping/backend.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=avatar-ping
+StateDirectoryMode=0700
+UMask=0077
+# Single worker is required for the process-wide provisioning mutex.
+ExecStart=/usr/bin/gunicorn --workers 1 --threads 4 --bind 127.0.0.1:8765 --timeout 45 --access-logfile /dev/null 'app:create_from_env()'
+Restart=on-failure
+RestartSec=4s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
