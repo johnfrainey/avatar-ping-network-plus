@@ -161,6 +161,7 @@ class AccountApi {
             val state = json.optString("state")
             val expectedNetwork = if (asset == "TRX") "TRON" else "Dogecoin"
             val expectedPrice = if (plan == 50) "1.00" else "2.00"
+            val amountPattern = if (asset == "TRX") Regex("[0-9]+\\\\.[0-9]{6}") else Regex("[0-9]+\\\\.[0-9]{8}")
             if (!id.matches(Regex("[0-9a-f]{48}")) ||
                 asset !in setOf("TRX", "DOGE") ||
                 network != expectedNetwork ||
