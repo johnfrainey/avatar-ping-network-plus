@@ -15,6 +15,7 @@ data class AppStrings(
     val navServers: String,
     val navSources: String,
     val navSettings: String,
+    val navPayments: String,
     // Home
     val statusNotInstalled: String,
     val statusDisconnected: String,
@@ -122,6 +123,7 @@ val PersianStrings = AppStrings(
     navServers = "سرورها",
     navSources = "منابع",
     navSettings = "تنظیمات",
+    navPayments = "پرداخت",
     statusNotInstalled = "هسته VPN نصب نشده",
     statusDisconnected = "قطع است",
     statusConnecting = "در حال اتصال…",
@@ -239,6 +241,7 @@ val EnglishStrings = AppStrings(
     navServers = "Servers",
     navSources = "Sources",
     navSettings = "Settings",
+    navPayments = "Payments",
     statusNotInstalled = "VPN core not installed",
     statusDisconnected = "Disconnected",
     statusConnecting = "Connecting…",
