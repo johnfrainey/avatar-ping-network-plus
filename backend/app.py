@@ -16,6 +16,7 @@ from email.message import EmailMessage
 from http import HTTPStatus
 
 from panel import Panel, PanelError
+from payment_ledger import PaymentError
 
 GIB = 1024 ** 3
 OTP_TTL = 600
@@ -351,6 +352,7 @@ def create_app(service, trust_local_proxy=False, payment_runtime=None):
                 result = service.provision(service.authenticate(auth))
             elif method == "GET" and path == "/v1/account":
                 result = service.account_status(service.authenticate(auth))
+                result["payments_enabled"] = payment_runtime is not None
             elif payment_runtime is not None and method == "POST" and path == "/v1/payments/invoices":
                 account = service.authenticate(auth)
                 if env.get("CONTENT_TYPE", "").split(";")[0] != "application/json":
@@ -413,4 +415,6 @@ def create_from_env():
                                       if e.strip()])
     from payment_runtime import create_payment_runtime
     payment_runtime = create_payment_runtime(service)
-    return create_app(service, trust_local_proxy=True, payment_runtime=payment_runtime)
+    application = create_app(service, trust_local_proxy=True, payment_runtime=payment_runtime)
+    application.payment_runtime = payment_runtime
+    return application
