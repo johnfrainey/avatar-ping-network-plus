@@ -47,6 +47,7 @@ import java.text.DateFormat
 fun AccountScreen(
     state: AccountUiState,
     onRequestCode: (String) -> Unit,
+    onEnterReceivedCode: (String) -> Unit,
     onVerify: (String) -> Unit,
     onChangeEmail: () -> Unit,
     onRefresh: () -> Unit,
@@ -84,12 +85,20 @@ fun AccountScreen(
                         modifier = Modifier.fillMaxWidth().testTag("account_send_code")) {
                         Text(tr("ارسال کد تأیید", "Send verification code"))
                     }
+                    TextButton(onClick = { onEnterReceivedCode(email) },
+                        enabled = !state.loading && email.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().testTag("account_have_code")) {
+                        Text(tr("کد تأیید را دریافت کرده‌ام", "I already have a verification code"))
+                    }
                 } else {
-                    Text(tr("کد شش‌رقمی ارسال‌شده را وارد کنید", "Enter the six-digit code sent to your email"))
+                    Text(if (state.sendingCode) tr(
+                        "در حال درخواست کد؛ اگر ایمیل رسید، کد را همین‌جا وارد کنید.",
+                        "Requesting a code. Enter it here when your email arrives.")
+                    else tr("کد شش‌رقمی دریافتی را وارد کنید.", "Enter the six-digit code you received."))
                     Text(state.email, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr))
                     OutlinedTextField(value = code, onValueChange = { code = it.mapNotNull { ch -> ch.digitToIntOrNull()?.toString() }.joinToString("").take(6) },
                         modifier = Modifier.fillMaxWidth().testTag("account_code"), singleLine = true,
-                        enabled = !state.loading, label = { Text(tr("کد تأیید", "Verification code")) },
+                        enabled = !state.loading || state.sendingCode, label = { Text(tr("کد تأیید", "Verification code")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         visualTransformation = PasswordVisualTransformation(),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr))
@@ -215,13 +224,17 @@ fun AccountScreen(
             state.error?.let { error ->
                 Text(when (error) {
                     "invalid_email" -> tr("ایمیل معتبر نیست.", "Invalid email.")
+                    "registration_closed" -> tr("این ایمیل در نسخه آزمایشی مجاز نیست.", "This email is not allowed in the closed preview.")
                     "invalid_code" -> tr("کد نامعتبر یا منقضی شده است.", "Invalid or expired code.")
                     "try_later" -> tr("لطفاً کمی صبر کنید و دوباره تلاش کنید.", "Please wait before trying again.")
                     "mail_unavailable" -> tr("ارسال ایمیل در دسترس نیست.", "Email delivery is unavailable.")
                     "authentication_required" -> tr("لطفاً دوباره وارد شوید.", "Please sign in again.")
                     "panel_unavailable" -> tr("پنل موقتاً در دسترس نیست. دوباره امتحان کنید.", "Panel temporarily unavailable. Please retry.")
                     "logout_local_only" -> tr("خروج محلی انجام شد؛ لغو نشست سرور تأیید نشد.", "Signed out locally; server session revocation not confirmed.")
-                    else -> tr("برقراری ارتباط ممکن نشد. در صورت اتصال VPN، آن را قطع و دوباره تلاش کنید.", "Unable to complete request. Disconnect VPN if necessary and retry.")
+                    else -> if (!state.signedIn && state.awaitingCode) tr(
+                        "پاسخ سرور دریافت نشد. اگر کد به ایمیلتان رسیده آن را وارد کنید، وگرنه دوباره تلاش کنید.",
+                        "No server acknowledgment. Enter the code if it arrived, or try again.")
+                    else tr("برقراری ارتباط ممکن نشد. در صورت اتصال VPN، آن را قطع و دوباره تلاش کنید.", "Unable to complete request. Disconnect VPN if necessary and retry.")
                 }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.height(12.dp))

@@ -50,7 +50,7 @@ class AccountApi {
         .build()
     private val media = "application/json".toMediaType()
     private val allowedErrors = setOf(
-        "invalid_email", "invalid_code", "try_later", "mail_unavailable",
+        "invalid_email", "registration_closed", "invalid_code", "try_later", "mail_unavailable",
         "authentication_required", "panel_unavailable", "provisioning_required",
         "invalid_invoice_request", "invoice_already_open", "quote_unavailable", "json_required", "not_found",
     )

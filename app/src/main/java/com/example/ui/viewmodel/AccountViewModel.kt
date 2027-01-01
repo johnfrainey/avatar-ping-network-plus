@@ -21,12 +21,23 @@ data class AccountUiState(
     val signedIn: Boolean = false,
     val email: String = "",
     val awaitingCode: Boolean = false,
+    val sendingCode: Boolean = false,
     val summary: AccountSummary? = null,
     val configCount: Int = 0,
     val invoice: PaymentInvoice? = null,
     val error: String? = null,
     val paymentError: String? = null,
 )
+
+// A user may have received an OTP even when the HTTP acknowledgment was lost.
+internal fun AccountUiState.codeEntry(raw: String): AccountUiState {
+    if (loading || signedIn) return this
+    val email = raw.trim().lowercase()
+    if (email.length !in 3..254 || !email.contains('@')) {
+        return copy(error = "invalid_email")
+    }
+    return copy(email = email, awaitingCode = true, error = null)
+}
 
 class AccountViewModel(
     private val api: AccountApi,
@@ -60,15 +71,29 @@ class AccountViewModel(
         }
     }
 
+    fun enterReceivedCode(raw: String) {
+        // This only opens the input form. The server still validates the OTP and allowlist.
+        _state.value = _state.value.codeEntry(raw)
+    }
+
     fun requestCode(raw: String) {
-        val email = raw.trim().lowercase()
-        if (email.length !in 3..254 || !email.contains('@')) {
-            _state.value = _state.value.copy(error = "invalid_email")
-            return
-        }
+        if (_state.value.loading || _state.value.signedIn) return
+        val next = _state.value.codeEntry(raw)
+        _state.value = next
+        if (next.error != null || !next.awaitingCode) return
+        // Switch immediately, not only after SMTP + HTTP acknowledgment succeeds.
+        _state.value = next.copy(sendingCode = true)
         launchAction {
-            api.requestCode(email)
-            _state.value = _state.value.copy(email = email, awaitingCode = true)
+            try {
+                api.requestCode(next.email)
+            } catch (e: AccountApiException) {
+                if (e.errorCode == "registration_closed" || e.errorCode == "invalid_email") {
+                    _state.value = _state.value.copy(awaitingCode = false)
+                }
+                throw e
+            } finally {
+                _state.value = _state.value.copy(sendingCode = false)
+            }
         }
     }
 
@@ -79,6 +104,7 @@ class AccountViewModel(
     }
 
     fun verify(code: String) {
+        if (_state.value.loading || _state.value.signedIn) return
         if (!_state.value.awaitingCode || !code.matches(Regex("[0-9]{6}"))) {
             _state.value = _state.value.copy(error = "invalid_code")
             return

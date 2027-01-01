@@ -401,6 +401,7 @@ private fun AvatarPingRoot(viewModel: MainViewModel, accountViewModel: AccountVi
                                     AccountScreen(
                                         state = accountState,
                                         onRequestCode = accountViewModel::requestCode,
+                                        onEnterReceivedCode = accountViewModel::enterReceivedCode,
                                         onVerify = accountViewModel::verify,
                                         onChangeEmail = accountViewModel::changeEmail,
                                         onRefresh = accountViewModel::refresh,

@@ -14,6 +14,8 @@ import com.example.data.remote.AccountApiException
 import com.example.data.remote.SubscriptionFetcher
 import com.example.data.repository.AddSourceResult
 import com.example.data.repository.VpnDataRepository
+import com.example.ui.viewmodel.AccountUiState
+import com.example.ui.viewmodel.codeEntry
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
@@ -30,6 +32,22 @@ class ManagedAccountTest {
     private val gib = 1024L * 1024 * 1024
     private val personal = "vless://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee@example.test:443?type=tcp"
     private val managed = "vless://11111111-2222-3333-4444-555555555555@example.test:443?type=tcp"
+
+    @Test fun receivedCodeEntryWorksWithoutAnAcknowledgmentButDoesNotSignIn() {
+        val initial = AccountUiState(loading = false)
+        val opened = initial.codeEntry(" Tester@Example.Test ")
+        assertTrue(opened.awaitingCode)
+        assertEquals("tester@example.test", opened.email)
+        assertFalse(opened.signedIn)
+        assertNull(opened.summary)
+        assertFalse(opened.loading)
+        val invalid = initial.codeEntry("not-an-email")
+        assertFalse(invalid.awaitingCode)
+        assertEquals("invalid_email", invalid.error)
+        assertEquals(AccountUiState(), AccountUiState().codeEntry("tester@example.test"))
+        val signedIn = initial.copy(signedIn = true)
+        assertEquals(signedIn, signedIn.codeEntry("tester@example.test"))
+    }
 
     @Test fun quotaAndPaymentAvailabilityComeFromServer() {
         val json = JSONObject().put("email", "user@example.test").put("status", "active")
