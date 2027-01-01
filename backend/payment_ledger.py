@@ -1,6 +1,6 @@
-"""Offline payment-ledger prototype. NOT wired to HTTP, chain APIs, or panel writes.
+"""Payment ledger for a closed draft. NOT wired into the live application.
 
-All quote and transfer inputs must eventually come from trusted server-side
+All quote and transfer inputs must come from trusted server-side
 adapters, never an Android request. Do not initialize this against live data
 until the payment design and reconciliation worker have been reviewed.
 """
@@ -168,8 +168,8 @@ class PaymentLedger:
         """Record a finalized exact payment once, or flag mismatches for review.
 
         No actual quota change: a verified invoice creates one durable *intent*,
-        not a completed credit. A separate independently reviewed reconciliation
-        worker must apply the intent to 3x-ui and verify the result.
+        not a completed credit. A separate reconciliation worker must apply the intent to 3x-ui and
+        verify the result.
         """
         if not isinstance(transfer, Transfer):
             raise PaymentError("invalid transfer")

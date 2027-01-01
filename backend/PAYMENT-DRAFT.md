@@ -1,82 +1,105 @@
-# Payment ledger: offline draft only
+# Payment backend: closed draft only
 
-**Do not deploy or accept payments from users.** The account API still has no
-payment endpoints and reports payments disabled. The module is not imported by
-the application and never modifies panel or account grants. Existing users,
-configuration links and the public release remain unchanged. All tests use
-synthetic wallet addresses, exchange rates and transactions.
+**Do not deploy or accept payments from users yet.** The account API still has
+no payment endpoints and reports payments disabled. There is no scheduled
+worker, live configuration, Android payment UI or release change. The payment
+modules are not initialized by the application. All tests use synthetic wallet
+addresses, exchange rates, blockchain results and a simulated panel.
 
-## Intended product contract
+## Approved product contract
 
 - Existing 10 GiB trial remains a single account-wide allowance across inbounds.
-- Proposed top-ups: USD 1 for 50 GiB; USD 2 for 100 GiB.
-- Native TRX on TRON and native DOGE on Dogecoin (not wrapped tokens or USDT).
-- Top up the same account and client identity rather than creating a new client.
+- Fixed USD tariffs: USD 1 for 50 GiB; USD 2 for 100 GiB. Native coin quantity
+  derives from a fresh USD quote at invoice creation.
+- Native TRX on TRON and DOGE on Dogecoin (not wrapped tokens or USDT).
+- The owner confirms receiving addresses are dedicated to project income.
+  Actual public receiving addresses are deliberately not in source or APK.
+- Top up the same account and client identity, no new subscription.
 - Never disclose private panel credentials or request a wallet seed/private key.
-- Actual public receiving addresses are deliberately not in this draft.
 
-USD pricing, receiving-address allocation and confirmation policy must be
-approved before implementation of real payment adapters.
+## Implemented in draft
 
-## What the prototype checks
-
-The ledger records an account-bound quote in integer atomic units (TRX: 10^6,
-DOGE: 10^8), a short validity window, a unique receiving reference and a durable
-observation identity. For the proposed dedicated shared-address pilot, that
-reference is the asset, destination and exact amount. The amount is rounded up,
-with a maximum 0.5% total deviation from the quote. Expired references are never
-reassigned. Each provisioned account can have at most one live awaiting invoice;
-a duplicate request for that invoice returns its existing reference.
-
-The observer requires normalized native transfers from a **future trusted
-server-side adapter**, not data submitted by the paying user. It checks the chain
-asset, network-specific address checksum, amount, time window and output/contract
-index. Only finalized evidence is processed; the test policy also requires six
-DOGE confirmations. These are pilot assumptions, not assurances of finality.
-A matching transfer and its single credit intent are committed atomically.
-Replayed observations are idempotent. A late, conflicting, duplicate or unmatched
-payment never creates another intent. Unmatched observations need a separately
-authenticated operator review workflow, with clear customer support and refund
-policy before launch.
+1. **Invoice ledger.** Native units (TRX: 10^6, DOGE: 10^8), server quote,
+   15-minute window, one open invoice per account, address checksum, immutable
+   unique amount, one credit intent per verified transfer. Because the pilot
+   has two static addresses, the reference is the asset, destination and exact
+   amount. Amount is rounded up; a maximum 0.5% difference from the quoted USD
+   equivalent is reserved for disambiguation, explicitly a pilot assumption
+   requiring operator approval before real use. Network fees are separate.
+   Expired references are never reused.
+2. **Read-only pricing and chain adapters.** CoinGecko Demo official price-by-ID
+   endpoint, server-only API key, verified freshness. TronGrid mainnet
+   `walletsolidity` transaction and receipt with direct native TransferContract
+   validation, exact destination and execution results. BlockCypher DOGE
+   mainnet detailed transaction lookup, exact P2PKH script, output index, at
+   least six confirmations, rejection of known double spends and self-change.
+   These adapters trust the providers; they do not independently validate
+   consensus. They have not been live contract-tested. The confirmation and
+   expiry policies are pilot assumptions, not guarantees.
+3. **Bounded history watcher.** Polls by receiving address and matches only
+   pending invoices of exactly one allowed test email. TRON paginates a bounded
+   window. DOGE deliberately rejects partial/large history rather than silently
+   ignoring transactions. Both verify transaction details before recording an
+   intent. Seven-day retry lookback; manual catch-up needed after long delays.
+   Not scheduled. Out-of-window or unmatched payments never create intents.
+4. **Durable quota reconciler.** 3x-ui v3.13.5 controller defines
+   `POST /panel/api/clients/bulkAdjust` with `emails` and `addBytes`, an additive
+   adjustment. Issue exactly one request, only after recording the original
+   quota, counters and target in SQLite. Acquire single-host exclusive lock;
+   read back client UUID/subId, attached inbounds, both totals and nondecreasing
+   counters. An ambiguous response is reconciled only by read-back, never
+   automatically retried. Pending review blocks other credits for that account.
+   Do not overwrite its initial free grant or reset counters. Panel handles
+   depletion auto-reactivation; the helper never issues an explicit enable or
+   expiry update. An unexpectedly enabled formerly disabled nondepleted user
+   is flagged. Concurrent manual panel edits/attachments are forbidden during
+   the controlled payment trial. Actual panel reactivation and lost-response
+   semantics still require a live authorized test.
 
 **Shared-address exact amounts do not prove payer identity.** A mistaken amount
-could match a different user's invoice, withdrawals from exchanges may round
-amounts, and independently made transfers could collide. A public transaction
-ID is never proof of ownership. Prefer unique per-invoice receiving addresses
-from a reviewed watch-only or payment-provider setup; no spending key should
-exist on the API server. If a dedicated shared-address pilot is chosen, disclose
-these limitations, ensure no personal or unrelated transfers go to the addresses,
-and test payment resolution/late/refund cases. Do not treat this prototype as a
-production implementation.
+could match another user's invoice; exchange withdrawal rounding, third-party
+payments and wallet change can collide. A transaction ID is public and never
+proof of ownership. Never use personal transfers or outgoing wallet transactions
+during the closed pilot. Prefer unique per-invoice addresses from a reviewed
+watch-only/payment-provider setup before a multi-user rollout. A single receiving
+address does not give the service access to spending. A late, underpaid,
+overpaid or ambiguous payment requires an authenticated operator review and
+support/refund process. Do not accept production funds with this draft.
 
-## Required next stages
+## Required before the closed pilot
 
-1. Decide allocation method and configure business-only receive addresses
-   securely server-side. Select a reliable read-only chain data source and a
-   server-side price provider. Validate native chain, recipient, amount in base
-   units, success, canonical inclusion and confirmation depth independently;
-   support downtime, pagination, finality delays, reorgs and reconciliation.
-   TRON official reference: https://developers.tron.network/docs/exchangewallet-integrate-with-the-tron-network
-   Dogecoin Core official repository: https://github.com/dogecoin/dogecoin
-2. Review exact 3x-ui v3.13.5 absolute/additive quota semantics. Implement a durable
-   per-account credit journal: capture original quota and exact target, serialize
-   panel changes, preserve UUID/subId/inbounds/counters, verify target after
-   application, and update local grant only once. A timeout is not proof of failure.
-   Never blindly repeat an additive increase after an ambiguous response. Do not
-   reactivate manually suspended clients. Require manual reconciliation if panel
-   state is uncertain. Test interruptions at every step, including quota exhaustion
-   and multiple different paid invoices.
-3. Add authenticated, rate-limited invoice creation/status API, private worker,
-   monitoring, backups, no-cache rules and customer-visible states. No public
-   user endpoint may mark a payment verified or specify a destination or rate.
-   Verify CDN TLS and trusted client IP extraction before opening registration.
-4. Add the payment UI only once the backend is ready; show native asset/network,
-   exact amount, expiry, fees and confirmation status with copy/QR, no misleading
-   success message. Test end-to-end with controlled test accounts and payment
-   fixtures; real transfers only with the owner's express approval. Verify both
-   chains, retries, accidental wrong amount and same-account shared quota changes.
-   Review applicable merchant, privacy, compliance and support responsibilities.
-   Release only after the owner confirms both payment paths.
+- Obtain server-side CoinGecko Demo and TronGrid API keys, check their quotas and
+  access on the Ubuntu server; do not send API keys over chat, expose them in
+  source, Android, or URLs, or share wallet secrets. Configure dedicated public
+  addresses only in the server's protected environment.
+- Add authenticated and rate-limited invoice/status endpoints, explicitly
+  disabled by default; distinguish pending, verified/not-yet-credited, credited
+  and operator-review statuses. No API may let a user supply price, destination,
+  confirmation, verified flag or direct quota edit.
+- Wire the watcher and reconciler into a private, singleton, restricted worker.
+  Add secure production error handling, monitoring, reconciliation and backup
+  procedures and controlled tests using actual providers. Test both assets,
+  stale prices, missing/late/incorrect transfers and panel timeout/identity
+  anomalies. Verify no CDN cache and trusted client IP extraction.
+- Implement Android purchase UI only after the authenticated contract works:
+  exact native asset/network and amount, fee notice, expiry, copy/QR and
+  confirmation/credit status.
+- Real controlled transfers only with explicit owner approval; never ask for
+  wallet private key or seed. Before production, review unique invoice identity,
+  scalable full history, confirmation/reorg monitoring, provider resilience,
+  privacy, refund/support processes, and merchant obligations. No public release
+  until testing and owner approval.
+
+## Reference contracts reviewed
+
+- https://docs.coingecko.com/reference/simple-price
+- https://docs.coingecko.com/demo/reference/authentication
+- https://developers.tron.network/reference/gettransactionbyid
+- https://developers.tron.network/reference/gettransactioninfobyid-1
+- https://developers.tron.network/reference/get-transaction-info-by-account-address
+- https://github.com/blockcypher/docs/blob/master/source/includes/_tx.md
+- https://www.blockcypher.com/dev/
+- https://github.com/MHSanaei/3x-ui/blob/v3.13.5/internal/web/controller/client.go
 
 ## Local checks
 
@@ -84,5 +107,4 @@ From the backend directory:
 
     python -m unittest discover -s tests -v
 
-The ledger test suite does not contact a blockchain, a payment provider, a
-wallet, or 3x-ui.
+No test contacts a blockchain, a provider, a real wallet or 3x-ui.
