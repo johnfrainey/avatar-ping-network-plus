@@ -113,7 +113,9 @@ class AccountViewModel(
         val current = token ?: return
         val id = _state.value.invoice?.id ?: return
         launchAction {
-            _state.value = _state.value.copy(invoice = api.invoiceStatus(current, id))
+            val updated = api.invoiceStatus(current, id)
+            _state.value = _state.value.copy(invoice = updated)
+            if (updated.state == "credited") refreshInternal()
         }
     }
 
