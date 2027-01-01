@@ -24,16 +24,18 @@ class PreviewWatcher:
     def observe_once(self):
         """Discover and verify payments for the restricted account.
 
-        Late/outside-window payments need operator assistance. Provider delays
-        over seven days require a separate catch-up operation. Do not assume a
-        successful poll proves a payment did not arrive.
+        Payments made inside the invoice window remain discoverable when network
+        confirmation arrives later. Payments made outside the window are still
+        recorded for operator review. Provider delays over seven days require a
+        separate catch-up operation. Do not assume a successful poll proves a
+        payment did not arrive.
         """
         now = int(self.ledger.clock())
         start = now - 7 * 86400
         with self.service.store.connect() as db:
             pending = [dict(r) for r in db.execute("""
                 SELECT p.* FROM payment_invoices p JOIN accounts a ON a.id=p.account_id
-                WHERE p.state='awaiting' AND p.expires_at>=? AND a.email=?
+                WHERE p.state='awaiting' AND p.created_at>=? AND a.email=?
                 ORDER BY p.created_at
             """, (start, next(iter(self.service.allowed_emails))))]
         counts = {"verified": 0, "review": 0, "unavailable": []}
