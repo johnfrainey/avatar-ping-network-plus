@@ -393,6 +393,8 @@ def create_app(service, trust_local_proxy=False, payment_runtime=None):
         except PanelError:
             status, result = 503, {"error": "panel_unavailable"}
         except Exception:
+            if os.environ.get("APP_DEBUG_ERRORS") == "true":
+                raise
             # Never log or reflect bearer tokens, OTPs, raw configs or panel errors.
             status, result = 500, {"error": "internal_error"}
         raw = json.dumps(result, separators=(",", ":")).encode()
