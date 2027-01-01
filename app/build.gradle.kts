@@ -22,12 +22,12 @@ android {
 
     val sourcesUrl = System.getenv("VPN_SOURCES_URL").orEmpty()
     require(sourcesUrl.isEmpty() || URI(sourcesUrl).scheme == "https") { "HTTPS source required" }
-    buildConfigField("String", "SOURCES_URL", "\\" + sourcesUrl + "\\")
+    buildConfigField("String", "SOURCES_URL", "\""+sourcesUrl+"\"")
     val paymentApiUrl = System.getenv("AVATAR_PING_API_URL")?.trim()?.takeIf { it.isNotEmpty() }
       ?: "https://api.avatar-ping.com"
     val paymentApiUri = URI(paymentApiUrl)
     require(paymentApiUri.scheme == "https" && !paymentApiUri.host.isNullOrBlank()) { "Avatar Ping API must use HTTPS" }
-    buildConfigField("String", "API_URL", "\\" + paymentApiUrl + "\\")
+    buildConfigField("String", "API_URL", "\""+paymentApiUrl+"\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
