@@ -18,7 +18,7 @@ or verified by this code.
 * `POST /v1/account/provision`: creates the logged-in account's single 3x-ui
   client attached to explicitly allowed inbounds. Idempotent; retry after a 503.
 * `GET /v1/account`: current shared quota/used/remaining bytes after provisioning,
-  backed by panel counters. Initial grant is 10 x 1024^3 bytes (10 GiB).
+  backed by panel counters. New accounts receive 5 x 1024^3 bytes (5 GiB); existing account grants are immutable.
   The initial grant is immutable per account; changing FREE_GIB affects only
   newly verified accounts.
 * `GET /v1/account/configs`: returns only authenticated user's VLESS URLs.
@@ -92,14 +92,61 @@ person; aliases, disposable mailboxes and many accounts remain abuse risks.
    quota semantics before opening registration. Integrate Android only after
    this contract passes on the real server.
 
-## Payment phase (not implemented)
-Before exposing wallet addresses or accepting payments: implement durable
-user-bound invoices, exchange-rate expiry, exact integer base units, verified
-chain transaction recipient/amount/network/confirmations, one-time transaction
-claims, and idempotent panel quota updates with durable reconciliation. Test
-both coins on non-production fixtures and a controlled real end-to-end flow.
-Never store the receiving wallets' seed phrases or private keys in the API or
-app. A static receiving address alone cannot establish which account paid.
+## Payment phase — closed preview only
+
+The branch `feature/payment-api-preview` adds an opt-in invoice facade and a
+singleton polling worker, but production payments remain disabled. Invoice
+preview and automatic quota credit are now separate controls:
+`PAYMENTS_ENABLED=true` constructs the restricted invoice API and advertises
+`payments_enabled: true`; `PAYMENT_CREDIT_ENABLED=true` separately enables
+the chain watcher and 3x-ui quota reconciler. The latter must remain false
+until provider preflight and controlled 3x-ui reconciliation are complete.
+
+**Invoice-only mode is for closed UI/API testing, not for accepting funds.**
+With `PAYMENTS_ENABLED=true` and `PAYMENT_CREDIT_ENABLED=false`, a single
+allowlisted test account can create and inspect invoices, but no worker will
+monitor transfers or credit quota. Do not send cryptocurrency to these test
+invoices. The worker refuses to start unless credit is explicitly enabled.
+
+When explicitly enabled, the preview requires exactly one matching email in
+`ACCOUNT_TEST_EMAILS` and `PAYMENT_PREVIEW_EMAIL`, both native mainnet receiving
+addresses, a CoinGecko Demo key, and a TronGrid key. The Dogecoin adapter uses
+BlockCypher's public read API. The app accepts only `plan_gib` and `asset`;
+price, destination, chain evidence and quota are server-derived.
+
+Before enabling either payment flag, copy the provider keys and the two receiving
+addresses into the root-owned server environment file (GitHub Actions Secrets do
+not automatically reach the VPS). Run `python3 payment_preflight.py` from the
+backend directory as the service account with that environment loaded. This is
+read-only: it checks address formats, fresh CoinGecko quotes and provider history
+API reachability; it does not test a real transfer or panel quota adjustment.
+
+* `POST /v1/payments/invoices` with `{\"plan_gib\":50,\"asset\":\"TRX\"}`
+  or plan 100 / asset `DOGE`; requires the account session and is rate-limited.
+* `GET /v1/payments/invoices/<invoice_id>` returns only that account's invoice
+  status (`awaiting`, `verified`, `credited`, `review` or `expired`).
+* `GET /v1/account` advertises `payments_enabled` only when the preview runtime
+  is fully configured.
+
+Install `deploy/avatar-ping-payments.service` only after reviewing its user,
+paths, environment file, filesystem permissions and systemd sandbox. The
+worker polls chain providers and invokes the additive quota reconciler; it
+must remain stopped while `PAYMENT_CREDIT_ENABLED=false`. Never run more than
+one worker. The lock file prevents concurrent local instances.
+
+**Static-address attribution is not production-safe.** Exact amounts can
+collide with exchange withdrawals, late or mistaken transfers need operator
+review, and provider history/confirmation limits are finite. The adapters
+trust third-party APIs rather than independently validating consensus. The
+3x-ui `bulkAdjust` timeout and depletion/reactivation behavior require a
+controlled test account. Do not accept public funds, enable broad registration,
+or publish a payment APK until unique per-invoice attribution, provider
+resilience/reorg handling, refunds/support, and real panel behavior have been
+reviewed and tested.
+
+Never store a wallet seed phrase or private key. Keep receiving addresses and
+provider keys in the root-owned server environment file; never place them in
+source control, GitHub Actions logs, or the Android APK.
 
 ## Operator-only multi-inbound expansion (closed preview)
 

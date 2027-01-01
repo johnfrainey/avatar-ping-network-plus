@@ -95,6 +95,17 @@ class Panel:
         return self.request("/" + urllib.parse.quote(email, safe="") + "/attach",
                             {"inboundIds": sorted(ids)})
 
+    def extend_quota(self, email, add_bytes):
+        """Single-client additive v3.13.5 adjustment. Caller MUST journal first.
+
+        Never retry this method automatically. A lost response can follow a
+        successful panel operation. No expiry, reset or enable overrides.
+        """
+        if (not isinstance(email, str) or not email.startswith("avatar-")
+                or type(add_bytes) is not int or add_bytes not in (50 * 1024 ** 3, 100 * 1024 ** 3)):
+            raise ValueError("invalid payment adjustment")
+        return self.request("/bulkAdjust", {"emails": [email], "addBytes": add_bytes})
+
     def traffic(self, email):
         return self.request("/traffic/" + urllib.parse.quote(email, safe=""))
 

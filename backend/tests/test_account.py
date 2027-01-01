@@ -66,10 +66,10 @@ class AccountTests(unittest.TestCase):
         token = self.service.verify(email, self.mailer.sent[email], "192.0.2.1")["access_token"]
         return "Bearer " + token
 
-    def test_shared_ten_gib_grant_and_refresh(self):
+    def test_shared_five_gib_grant_and_refresh(self):
         auth = self.sign_in()
         a = self.service.authenticate(auth)
-        self.assertEqual(a["grant_bytes"], 10 * GIB)
+        self.assertEqual(a["grant_bytes"], 5 * GIB)
         self.assertNotIn("a@example.test", a["panel_email"])
         self.assertEqual(self.panel.creates, 0)
         self.assertEqual(self.service.account_status(a)["status"], "not_provisioned")
@@ -82,11 +82,29 @@ class AccountTests(unittest.TestCase):
         self.service.provision(a)
         self.assertEqual(self.panel.creates, 1)
         status = self.service.account_status(a)
-        self.assertEqual(status["remaining_bytes"], 7 * GIB)
+        self.assertEqual(status["remaining_bytes"], 2 * GIB)
         self.assertFalse(status["payments_enabled"])
         self.assertEqual(len(self.service.configs(a)["configs"]), 1)
         self.panel.counters[a["panel_email"]]["down"] = 10 * GIB
         self.assertEqual(self.service.configs(a)["configs"], [])
+
+    def test_snapshot_checks_panel_once_and_never_returns_inactive_links(self):
+        auth = self.sign_in()
+        account = self.service.authenticate(auth)
+        self.assertEqual(self.service.snapshot(account)["configs"], [])
+        self.service.provision(account)
+        account = self.service.authenticate(auth)
+        from unittest.mock import patch
+        with patch.object(self.panel, "lookup", wraps=self.panel.lookup) as lookup, \
+             patch.object(self.panel, "traffic", wraps=self.panel.traffic) as traffic, \
+             patch.object(self.panel, "links", wraps=self.panel.links) as links:
+            snap = self.service.snapshot(account)
+            self.assertEqual(snap["summary"]["remaining_bytes"], 5 * GIB)
+            self.assertEqual(len(snap["configs"]), 1)
+            self.assertEqual((lookup.call_count, traffic.call_count, links.call_count), (1, 1, 1))
+            self.panel.counters[account["panel_email"]]["down"] = 5 * GIB
+            self.assertEqual(self.service.snapshot(account)["configs"], [])
+            self.assertEqual(links.call_count, 1)
 
     def test_relogin_keeps_identity_and_original_grant(self):
         old = self.service.authenticate(self.sign_in())
@@ -96,7 +114,7 @@ class AccountTests(unittest.TestCase):
         new = self.service.authenticate(self.sign_in())
         self.assertEqual(old["id"], new["id"])
         self.assertEqual(old["panel_uuid"], new["panel_uuid"])
-        self.assertEqual(new["grant_bytes"], 10 * GIB)
+        self.assertEqual(new["grant_bytes"], 5 * GIB)
         self.service.provision(new)
         self.assertEqual(self.panel.creates, 1)
 
@@ -175,6 +193,11 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(call("POST", "/v1/account/provision")[0], 401)
         self.assertEqual(call("POST", "/v1/account/provision", token_a)[0], 200)
         self.assertEqual(call("GET", "/v1/account", token_b)[1]["status"], "not_provisioned")
+        self.assertEqual(call("GET", "/v1/account/snapshot")[0], 401)
+        self.assertEqual(call("GET", "/v1/account/snapshot", token_b)[1]["configs"], [])
+        snapshot = call("GET", "/v1/account/snapshot", token_a)[1]
+        self.assertFalse(snapshot["summary"]["payments_enabled"])
+        self.assertEqual(len(snapshot["configs"]), 1)
         self.assertEqual(call("GET", "/v1/account/configs", token_b)[0], 409)
         a = self.service.authenticate(token_a)
         cfg = call("GET", "/v1/account/configs", token_a)
@@ -200,7 +223,7 @@ class AccountTests(unittest.TestCase):
             self.service.authenticate(outsider)
         self.assertEqual(cm.exception.status, 401)
         allowed = self.service.authenticate(self.sign_in("a@example.test"))
-        self.assertEqual(allowed["grant_bytes"], 10 * GIB)
+        self.assertEqual(allowed["grant_bytes"], 5 * GIB)
         self.service.allowed_emails = frozenset()
         with self.assertRaises(ApiError) as cm:
             self.service.request_code("a@example.test", "192.0.2.1")

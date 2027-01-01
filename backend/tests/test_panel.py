@@ -79,6 +79,17 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(self.panel.inbound(2), {"id": 2, "protocol": "vless", "enable": True})
         self.assertEqual(Fixture.calls[-1][1], "/hidden/panel/api/inbounds/get/2")
 
+    def test_single_account_quota_adjust_wire_contract(self):
+        amount = 50 * 1024 ** 3
+        self.panel.extend_quota("avatar-fixture", amount)
+        self.assertEqual(Fixture.calls[-1],
+                         ("POST", "/hidden/panel/api/clients/bulkAdjust",
+                          {"emails": ["avatar-fixture"], "addBytes": amount}))
+        with self.assertRaises(ValueError):
+            self.panel.extend_quota("non-managed", amount)
+        with self.assertRaises(ValueError):
+            self.panel.extend_quota("avatar-fixture", -amount)
+
     def test_reject_cleartext_remote_panel(self):
         with self.assertRaises(ValueError):
             Panel("http://fixture.test", "fake")

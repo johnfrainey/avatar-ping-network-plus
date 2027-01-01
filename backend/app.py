@@ -16,6 +16,8 @@ from email.message import EmailMessage
 from http import HTTPStatus
 
 from panel import Panel, PanelError
+from payment_ledger import OpenInvoiceError, PaymentError
+from payment_providers import ProviderError
 
 GIB = 1024 ** 3
 OTP_TTL = 600
@@ -119,8 +121,8 @@ class SmtpMailer:
 
 
 class Service:
-    def __init__(self, store, panel, mailer, secret, inbound_ids, free_gib=10, clock=time.time,
-                 allowed_emails=None):
+    def __init__(self, store, panel, mailer, secret, inbound_ids, free_gib=5, clock=time.time,
+                 allowed_emails=None, public_registration=False):
         if len(secret) < 32:
             raise ValueError("AUTH_SECRET must be at least 32 characters of random entropy")
         if type(free_gib) is not int or not 1 <= free_gib <= 100:
@@ -135,6 +137,7 @@ class Service:
         # An empty deployed set denies every login rather than opening public registration.
         self.allowed_emails = (None if allowed_emails is None else
                                frozenset(email_address(e) for e in allowed_emails))
+        self.public_registration = bool(public_registration)
         # Single production Gunicorn worker, threaded. Keep provisioning serialized.
         self.provision_lock = threading.Lock()
 
@@ -153,7 +156,8 @@ class Service:
 
     def login_email(self, value):
         email = email_address(value)
-        if self.allowed_emails is not None and email not in self.allowed_emails:
+        if (not self.public_registration and self.allowed_emails is not None
+                and email not in self.allowed_emails):
             raise ApiError(403, "registration_closed")
         return email
 
@@ -229,7 +233,8 @@ class Service:
                 SELECT a.* FROM accounts a JOIN sessions s ON s.account_id=a.id
                 WHERE s.digest=? AND s.expires>?
             """, (self.digest("session", raw), int(self.clock()))).fetchone()
-        if not row or (self.allowed_emails is not None and row["email"] not in self.allowed_emails):
+        if (not row or (not self.public_registration and self.allowed_emails is not None
+                        and row["email"] not in self.allowed_emails)):
             raise ApiError(401, "authentication_required")
         return dict(row)
 
@@ -308,16 +313,23 @@ class Service:
                       upload_bytes=up, download_bytes=down)
         return result
 
+    def _active_configs(self, account, status):
+        if status["status"] != "active" or status["remaining_bytes"] <= 0:
+            return []
+        return self.panel.links(account)
+
     def configs(self, account):
         if not account["provisioned"]:
             raise ApiError(409, "provisioning_required")
+        return {"configs": self._active_configs(account, self.account_status(account))}
+
+    def snapshot(self, account):
+        # One fresh identity/quota check and at most one link request.
         status = self.account_status(account)
-        if status["status"] != "active" or status["remaining_bytes"] <= 0:
-            return {"configs": []}
-        return {"configs": self.panel.links(account)}
+        return {"summary": status, "configs": self._active_configs(account, status)}
 
 
-def create_app(service, trust_local_proxy=False):
+def create_app(service, trust_local_proxy=False, payment_runtime=None):
     def app(env, start_response):
         method, path = env.get("REQUEST_METHOD"), env.get("PATH_INFO")
         auth = env.get("HTTP_AUTHORIZATION")
@@ -351,8 +363,53 @@ def create_app(service, trust_local_proxy=False):
                 result = service.provision(service.authenticate(auth))
             elif method == "GET" and path == "/v1/account":
                 result = service.account_status(service.authenticate(auth))
+                result["payments_enabled"] = payment_runtime is not None
+            elif method == "GET" and path == "/v1/account/snapshot":
+                result = service.snapshot(service.authenticate(auth))
+                result["summary"]["payments_enabled"] = payment_runtime is not None
             elif method == "GET" and path == "/v1/account/configs":
                 result = service.configs(service.authenticate(auth))
+            elif payment_runtime is not None and method == "POST" and path == "/v1/payments/invoices":
+                account = service.authenticate(auth)
+                if env.get("CONTENT_TYPE", "").split(";")[0] != "application/json":
+                    raise ApiError(415, "json_required")
+                try:
+                    size = int(env.get("CONTENT_LENGTH") or "0")
+                    if not 1 <= size <= 1024:
+                        raise ApiError(413, "invalid_body_size")
+                    body = json.loads(env["wsgi.input"].read(size))
+                    if not isinstance(body, dict) or set(body) != {"plan_gib", "asset"}:
+                        raise ValueError()
+                except (ValueError, UnicodeError):
+                    raise ApiError(400, "invalid_json") from None
+                now = int(service.clock())
+                # Limit all requests by IP, but only new invoice attempts consume
+                # the account's creation budget. Reopening an invoice needs no quote.
+                with service.store.transaction() as db:
+                    allowed = service.rate(db, "invoice:ip:" + ip, now, 10, 3600)
+                if not allowed:
+                    raise ApiError(429, "try_later")
+                try:
+                    result = payment_runtime.existing_invoice(account, body)
+                    if result is None:
+                        with service.store.transaction() as db:
+                            allowed = service.rate(db, "invoice:account:" + account["id"], now, 3, 3600)
+                        if not allowed:
+                            raise ApiError(429, "try_later")
+                        result = payment_runtime.create_invoice(account, body)
+                except OpenInvoiceError as exc:
+                    status, result = 409, {"error": "invoice_already_open",
+                                            "invoice": payment_runtime.public_invoice(exc.invoice)}
+                except ProviderError:
+                    raise ApiError(503, "quote_unavailable") from None
+                except PaymentError:
+                    raise ApiError(400, "invalid_invoice_request") from None
+            elif payment_runtime is not None and method == "GET" and path.startswith("/v1/payments/invoices/"):
+                account = service.authenticate(auth)
+                invoice_id = path.rsplit("/", 1)[-1]
+                result = payment_runtime.invoice_status(account, invoice_id)
+                if result is None:
+                    raise ApiError(404, "not_found")
             else:
                 raise ApiError(404, "not_found")
         except ApiError as exc:
@@ -377,9 +434,16 @@ def create_from_env():
                         os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"],
                         os.environ["SMTP_FROM"], os.environ.get("SMTP_TLS", "starttls"))
     panel = Panel(os.environ["PANEL_BASE_URL"], os.environ["PANEL_API_TOKEN"])
+    configured_allowlist = [e.strip() for e in os.environ.get("ACCOUNT_TEST_EMAILS", "").split(",")
+                            if e.strip()]
+    public_registration = os.environ.get("PUBLIC_REGISTRATION", "false").lower() == "true"
     service = Service(Store(os.environ["DB_PATH"]), panel, mailer, os.environ["AUTH_SECRET"],
                       [int(x.strip()) for x in os.environ["INBOUND_IDS"].split(",")],
-                      int(os.environ.get("FREE_GIB", "10")),
-                      allowed_emails=[e.strip() for e in os.environ.get("ACCOUNT_TEST_EMAILS", "").split(",")
-                                      if e.strip()])
-    return create_app(service, trust_local_proxy=True)
+                      int(os.environ.get("FREE_GIB", "5")),
+                      allowed_emails=configured_allowlist or None,
+                      public_registration=public_registration)
+    from payment_runtime import create_payment_runtime
+    payment_runtime = create_payment_runtime(service)
+    application = create_app(service, trust_local_proxy=True, payment_runtime=payment_runtime)
+    application.payment_runtime = payment_runtime
+    return application
