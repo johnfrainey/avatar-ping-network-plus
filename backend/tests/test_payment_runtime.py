@@ -60,6 +60,8 @@ class RuntimeApiTests(unittest.TestCase):
 
     def test_authenticated_invoice_create_and_status(self):
         app = create_app(self.service, payment_runtime=self.runtime)
+        self.runtime.create_invoice(self.service.authenticate(self.auth),
+                                    {"plan_gib": 50, "asset": "TRX"})
         status, invoice = self.call(app, "POST", "/v1/payments/invoices", self.auth,
                                     {"plan_gib": 50, "asset": "TRX"})
         self.assertEqual(status, 200)
