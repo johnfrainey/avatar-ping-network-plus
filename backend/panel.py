@@ -28,13 +28,16 @@ class Panel:
             raise ValueError("PANEL_BASE_URL must be HTTPS or local loopback HTTP")
         if not token or any(c.isspace() for c in token):
             raise ValueError("PANEL_API_TOKEN required")
-        self.base = base.rstrip("/") + "/panel/api/clients"
+        self.api_base = base.rstrip("/") + "/panel/api"
+        self.base = self.api_base + "/clients"
         self.token = token
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
-    def request(self, path, body=None, *, missing_ok=False):
+    def request(self, path, body=None, *, missing_ok=False, namespace="clients"):
+        if namespace not in ("clients", "inbounds"):
+            raise ValueError("unsupported panel namespace")
         req = urllib.request.Request(
-            self.base + path,
+            self.api_base + "/" + namespace + path,
             data=json.dumps(body).encode() if body is not None else None,
             headers={"Authorization": "Bearer " + self.token,
                      "Accept": "application/json", "Content-Type": "application/json"},
@@ -78,6 +81,15 @@ class Panel:
             },
             "inboundIds": json.loads(account["inbound_ids"]),
         })
+
+    def inbound(self, inbound_id):
+        if type(inbound_id) is not int or inbound_id <= 0:
+            raise ValueError("invalid inbound ID")
+        obj = self.request("/get/" + str(inbound_id), namespace="inbounds")
+        if not isinstance(obj, dict) or obj.get("id") != inbound_id:
+            raise PanelError("unexpected inbound payload")
+        # Only return metadata needed to verify eligibility, never the inbound settings.
+        return {"id": inbound_id, "protocol": obj.get("protocol"), "enable": obj.get("enable")}
 
     def attach(self, email, ids):
         return self.request("/" + urllib.parse.quote(email, safe="") + "/attach",

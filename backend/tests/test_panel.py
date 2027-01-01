@@ -31,6 +31,9 @@ class Fixture(BaseHTTPRequestHandler):
             obj = {"success": False, "msg": "Obtain (record not found)", "obj": {"client": {}}}
         elif self.path.endswith("/get/failure"):
             obj = {"success": False, "msg": "database locked"}
+        elif self.path.endswith("/inbounds/get/2"):
+            obj = {"success": True, "obj": {"id": 2, "protocol": "vless", "enable": True,
+                                             "settings": "must not be returned"}}
         elif "/links/" in self.path:
             obj = {"success": True, "obj": [
                 "vless://test-id@local.test:1234", "vless://other-id@local.test:1234",
@@ -73,6 +76,8 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(body["inboundIds"], [1, 3])
         self.assertEqual(body["client"]["reset"], 0)
         self.assertEqual(self.panel.links(account), ["vless://test-id@local.test:1234"])
+        self.assertEqual(self.panel.inbound(2), {"id": 2, "protocol": "vless", "enable": True})
+        self.assertEqual(Fixture.calls[-1][1], "/hidden/panel/api/inbounds/get/2")
 
     def test_reject_cleartext_remote_panel(self):
         with self.assertRaises(ValueError):

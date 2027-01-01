@@ -100,3 +100,28 @@ claims, and idempotent panel quota updates with durable reconciliation. Test
 both coins on non-production fixtures and a controlled real end-to-end flow.
 Never store the receiving wallets' seed phrases or private keys in the API or
 app. A static receiving address alone cannot establish which account paid.
+
+## Operator-only multi-inbound expansion (closed preview)
+
+The backend stores the approved inbounds for each existing account. Editing
+`INBOUND_IDS` affects new accounts, not existing ones. Do not manually change
+an existing client's attachments in the panel without reconciling the backend.
+
+`manage_inbounds.py --email <approved-test-email> --add-id <id>` is a plan-only
+operator command using the existing private systemd environment. It verifies
+the account, current attachments, active VLESS target, identity, quota, counters
+and available configuration links. It prints only IDs and aggregate quota/counts.
+
+To apply, disconnect the test VPN, arrange a maintenance window (3x-ui may
+reload Xray and briefly affect existing connections), and stop only the
+`avatar-ping` account backend, not the panel or Xray. Run the same command
+with `--apply` as the backend service user, using systemd-run and the existing
+EnvironmentFile. Apply writes a private SQLite backup and a durable migration
+journal before asking the panel to attach precisely one additional inbound.
+It never creates a client, resets traffic, changes identity or writes quota.
+Only after panel read-back, unchanged quota, nondecreasing counters and
+sufficient VLESS links does it update the stored inbound list. If partially
+applied, retry the same plan; do not reset the account or create another client.
+Restart the account backend after a successful apply. No public endpoint exposes
+the operation or the subscription URL. Validate real traffic on both inbounds
+in the phone app before extending to additional inbounds.
