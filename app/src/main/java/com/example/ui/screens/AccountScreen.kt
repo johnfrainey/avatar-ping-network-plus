@@ -18,6 +18,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
@@ -47,8 +50,13 @@ fun AccountScreen(
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
     onOpenServers: () -> Unit,
+    onCreateInvoice: (Int, String) -> Unit,
+    onRefreshInvoice: () -> Unit,
 ) {
     val fa = LocalAppStrings.current.language == AppLanguage.PERSIAN
+    val clipboard = LocalClipboardManager.current
+    var selectedPlan by remember { mutableStateOf(50) }
+    var selectedAsset by remember { mutableStateOf("TRX") }
     fun tr(farsi: String, english: String) = if (fa) farsi else english
     var email by remember(state.email) { mutableStateOf(state.email) }
     var code by remember(state.awaitingCode) { mutableStateOf("") }
@@ -124,8 +132,65 @@ fun AccountScreen(
                 OutlinedButton(onClick = onRefresh, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
                     Text(tr("به‌روزرسانی اعتبار و کانفیگ‌ها", "Refresh quota and configurations"))
                 }
-                Text(tr("خرید و شارژ حجم هنوز فعال نیست.", "Payments and top-ups are not available yet."),
-                    style = MaterialTheme.typography.bodySmall)
+                if (state.summary?.paymentsEnabled == true) {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(tr("خرید و شارژ حجم", "Buy data"), style = MaterialTheme.typography.titleMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = selectedPlan == 50, onClick = { selectedPlan = 50 })
+                                Text(tr("۵۰ گیگابایت — ۱ دلار", "50 GiB — $1"))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = selectedPlan == 100, onClick = { selectedPlan = 100 })
+                                Text(tr("۱۰۰ گیگابایت — ۲ دلار", "100 GiB — $2"))
+                            }
+                            Text(tr("شبکه پرداخت", "Payment network"), style = MaterialTheme.typography.labelLarge)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = selectedAsset == "TRX", onClick = { selectedAsset = "TRX" })
+                                Text("TRX · TRON")
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = selectedAsset == "DOGE", onClick = { selectedAsset = "DOGE" })
+                                Text("DOGE · Dogecoin")
+                            }
+                            Button(onClick = { onCreateInvoice(selectedPlan, selectedAsset) },
+                                enabled = !state.loading, modifier = Modifier.fillMaxWidth().testTag("payment_create_invoice")) {
+                                Text(tr("ایجاد فاکتور", "Create invoice"))
+                            }
+                            state.invoice?.let { invoice ->
+                                Text(tr("فاکتور پرداخت", "Payment invoice"), style = MaterialTheme.typography.titleSmall)
+                                Text(invoice.amount + " " + invoice.asset, style = MaterialTheme.typography.headlineSmall)
+                                Text(tr("ارزش دلاری: $", "USD value: $") + invoice.priceUsd)
+                                Text(tr("بسته: ", "Plan: ") + invoice.planGib + if (fa) " گیگابایت" else " GiB")
+                                Text(tr("شبکه: ", "Network: ") + invoice.network)
+                                Text(invoice.destination, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
+                                OutlinedButton(onClick = {
+                                    clipboard.setText(AnnotatedString(invoice.destination))
+                                }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(tr("کپی آدرس کیف پول", "Copy wallet address"))
+                                }
+                                Text(when (invoice.state) {
+                                    "credited" -> tr("پرداخت تأیید و سهمیه شارژ شد.", "Payment confirmed and quota credited.")
+                                    "verified" -> tr("پرداخت تأیید شد؛ شارژ در انتظار است.", "Payment confirmed; quota credit pending.")
+                                    "review" -> tr("پرداخت نیازمند بررسی پشتیبانی است.", "Payment needs operator review.")
+                                    "expired" -> tr("فاکتور منقضی شده است.", "Invoice expired.")
+                                    else -> tr("در انتظار پرداخت", "Awaiting payment")
+                                }, color = MaterialTheme.colorScheme.primary)
+                                OutlinedButton(onClick = onRefreshInvoice, enabled = !state.loading,
+                                    modifier = Modifier.fillMaxWidth().testTag("payment_refresh_invoice")) {
+                                    Text(tr("بررسی وضعیت پرداخت", "Check payment status"))
+                                }
+                                Text(tr("فقط مبلغ دقیق را در شبکه انتخاب‌شده ارسال کنید. انتقال اشتباه یا دیرهنگام ممکن است نیازمند بررسی دستی باشد.",
+                                    "Send the exact amount on the selected network. Incorrect or late transfers may require manual review."),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                } else {
+                    Text(tr("پرداخت و شارژ هنوز روی سرور فعال نشده است.", "Payments are not enabled on the server yet."),
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 TextButton(onClick = onLogout, enabled = !state.loading, modifier = Modifier.testTag("account_logout")) {
                     Text(tr("خروج از حساب", "Sign out"))
                 }
