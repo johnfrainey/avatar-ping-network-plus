@@ -1,0 +1,102 @@
+"""3x-ui v3.13.5 adapter. Never exposes the administrative API to clients."""
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+
+
+MISSING = object()
+
+
+class PanelError(Exception):
+    pass
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class Panel:
+    def __init__(self, base, token):
+        u = urllib.parse.urlsplit(base)
+        if (
+            u.scheme not in ("http", "https") or not u.hostname or u.username
+            or u.password or u.query or u.fragment
+            or (u.scheme == "http" and u.hostname not in ("127.0.0.1", "::1", "localhost"))
+        ):
+            raise ValueError("PANEL_BASE_URL must be HTTPS or local loopback HTTP")
+        if not token or any(c.isspace() for c in token):
+            raise ValueError("PANEL_API_TOKEN required")
+        self.base = base.rstrip("/") + "/panel/api/clients"
+        self.token = token
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+    def request(self, path, body=None, *, missing_ok=False):
+        req = urllib.request.Request(
+            self.base + path,
+            data=json.dumps(body).encode() if body is not None else None,
+            headers={"Authorization": "Bearer " + self.token,
+                     "Accept": "application/json", "Content-Type": "application/json"},
+        )
+        try:
+            with self.opener.open(req, timeout=12) as response:
+                raw = response.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise PanelError("panel response too large")
+            result = json.loads(raw)
+        except (OSError, ValueError, urllib.error.URLError) as exc:
+            raise PanelError("panel unavailable") from exc
+        if not isinstance(result, dict):
+            raise PanelError("invalid panel response")
+        if result.get("success") is not True:
+            # v3.13.5 get() wraps gorm.ErrRecordNotFound in the error message.
+            # Do not interpret authentication, network or arbitrary other errors as missing.
+            msg = result.get("msg")
+            if missing_ok and isinstance(msg, str) and msg.lower().strip().endswith("record not found"):
+                return MISSING
+            raise PanelError("panel operation rejected or partially applied")
+        return result.get("obj")
+
+    def lookup(self, email):
+        obj = self.request("/get/" + urllib.parse.quote(email, safe=""), missing_ok=True)
+        if obj is MISSING:
+            return None
+        if not isinstance(obj, dict) or not isinstance(obj.get("client"), dict):
+            raise PanelError("unexpected client payload")
+        return obj
+
+    def create(self, account):
+        return self.request("/add", {
+            "client": {
+                "email": account["panel_email"], "id": account["panel_uuid"],
+                "subId": account["sub_id"], "totalGB": account["grant_bytes"],
+                "expiryTime": 0, "enable": True, "reset": 0, "resetDay": 0,
+                "resetWeekday": 0, "trafficReset": "never",
+            },
+            "inboundIds": json.loads(account["inbound_ids"]),
+        })
+
+    def attach(self, email, ids):
+        return self.request("/" + urllib.parse.quote(email, safe="") + "/attach",
+                            {"inboundIds": sorted(ids)})
+
+    def traffic(self, email):
+        return self.request("/traffic/" + urllib.parse.quote(email, safe=""))
+
+    def links(self, account):
+        obj = self.request("/links/" + urllib.parse.quote(account["panel_email"], safe=""))
+        if not isinstance(obj, list):
+            raise PanelError("unexpected link payload")
+        links = []
+        for link in obj:
+            if not isinstance(link, str) or len(link) > 32768 or not link.startswith("vless://"):
+                continue
+            try:
+                u = urllib.parse.urlsplit(link)
+                # These inbounds are VLESS; never return a URL with another client's UUID.
+                if u.username == account["panel_uuid"] and u.hostname and u.port and u.password is None:
+                    links.append(link)
+            except ValueError:
+                continue
+        return list(dict.fromkeys(links))
