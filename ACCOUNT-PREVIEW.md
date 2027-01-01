@@ -14,7 +14,7 @@ remote revocation is attempted separately and failure is reported.
 
 ## Before release (operator and phone)
 - Check the backend health endpoint over valid HTTPS, without insecure TLS overrides.
-- Sign in with a test email; verify 10 GiB and one managed configuration.
+- Sign in with a test email; verify 5 GiB and one managed configuration.
 - Connect and transfer test data; refresh quota and check actual counters in 3x-ui.
 - Disconnect VPN before retrying an account request if its route is no longer working.
 - Reinstall/relogin with the same email, verify no new quota and same panel client.
