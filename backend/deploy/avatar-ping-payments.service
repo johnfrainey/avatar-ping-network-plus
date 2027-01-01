@@ -1,0 +1,23 @@
+[Unit]
+Description=Avatar Ping closed-preview payment watcher and quota reconciler
+After=network-online.target avatar-ping.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=avatar-ping
+Group=avatar-ping
+WorkingDirectory=/opt/avatar-ping/backend
+EnvironmentFile=/etc/avatar-ping/backend.env
+Environment=PAYMENT_WORKER_LOCK=/var/lib/avatar-ping/payment-worker.lock
+ExecStart=/opt/avatar-ping/venv/bin/python /opt/avatar-ping/backend/run_payment_worker.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/avatar-ping
+
+[Install]
+WantedBy=multi-user.target
