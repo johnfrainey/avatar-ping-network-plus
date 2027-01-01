@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app import Service, Store, create_app
 from payment_ledger import Quote
-from payment_runtime import PaymentRuntime
+from payment_runtime import PaymentRuntime, create_payment_runtime
 from test_account import FakePanel, Mailer
 from test_payment_ledger import fixture_address
 
@@ -84,6 +84,36 @@ class RuntimeApiTests(unittest.TestCase):
         disabled = create_app(self.service)
         self.assertEqual(self.call(disabled, "POST", "/v1/payments/invoices", self.auth,
                                    {"plan_gib": 50, "asset": "TRX"})[0], 404)
+
+    def test_invoice_preview_can_run_without_credit_worker(self):
+        env = {
+            "PAYMENTS_ENABLED": "true",
+            "PAYMENT_CREDIT_ENABLED": "false",
+            "PAYMENT_PREVIEW_EMAIL": self.email,
+            "PAYMENT_TRX_ADDRESS": self.trx,
+            "PAYMENT_DOGE_ADDRESS": self.doge,
+            "COINGECKO_DEMO_API_KEY": "fixture-coingecko-key",
+            "TRONGRID_API_KEY": "fixture-trongrid-key",
+        }
+        runtime = create_payment_runtime(self.service, env=env)
+        self.assertIsNotNone(runtime)
+        self.assertFalse(runtime.credit_enabled)
+        self.assertIsNone(runtime.credit)
+        with self.assertRaisesRegex(RuntimeError, "automatic quota credit is disabled"):
+            runtime.poll_once()
+
+    def test_credit_flag_rejects_invalid_value(self):
+        env = {
+            "PAYMENTS_ENABLED": "true",
+            "PAYMENT_CREDIT_ENABLED": "sometimes",
+            "PAYMENT_PREVIEW_EMAIL": self.email,
+            "PAYMENT_TRX_ADDRESS": self.trx,
+            "PAYMENT_DOGE_ADDRESS": self.doge,
+            "COINGECKO_DEMO_API_KEY": "fixture-coingecko-key",
+            "TRONGRID_API_KEY": "fixture-trongrid-key",
+        }
+        with self.assertRaisesRegex(ValueError, "must be true or false"):
+            create_payment_runtime(self.service, env=env)
 
     def test_invoice_creation_is_rate_limited(self):
         app = create_app(self.service, payment_runtime=self.runtime)
