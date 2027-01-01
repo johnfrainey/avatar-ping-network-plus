@@ -18,7 +18,7 @@ jobs:
     env:
       VPN_SOURCES_URL: ${{ github.event_name != 'pull_request' && secrets.VPN_SOURCES_URL || '' }}
       # Account integration preview only; tagged production releases remain legacy until approved.
-      AVATAR_ACCOUNT_MODE: ${{ (github.head_ref == 'feature/android-managed-account' || github.head_ref == 'feature/android-payment-preview' || github.ref_name == 'feature/android-payment-preview') && 'true' || 'false' }}
+      AVATAR_ACCOUNT_MODE: ${{ (github.head_ref == 'feature/android-managed-account' || github.head_ref == 'feature/android-payment-preview' || github.ref_name == 'feature/android-payment-preview' || startsWith(github.ref, 'refs/tags/v')) && 'true' || 'false' }}
       ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.0.13004108
     steps:
       - uses: actions/checkout@v4
