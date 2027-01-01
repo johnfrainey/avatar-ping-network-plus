@@ -122,7 +122,7 @@ class SmtpMailer:
 
 class Service:
     def __init__(self, store, panel, mailer, secret, inbound_ids, free_gib=5, clock=time.time,
-                 allowed_emails=None):
+                 allowed_emails=None, public_registration=False):
         if len(secret) < 32:
             raise ValueError("AUTH_SECRET must be at least 32 characters of random entropy")
         if type(free_gib) is not int or not 1 <= free_gib <= 100:
@@ -137,6 +137,7 @@ class Service:
         # An empty deployed set denies every login rather than opening public registration.
         self.allowed_emails = (None if allowed_emails is None else
                                frozenset(email_address(e) for e in allowed_emails))
+        self.public_registration = bool(public_registration)
         # Single production Gunicorn worker, threaded. Keep provisioning serialized.
         self.provision_lock = threading.Lock()
 
@@ -155,7 +156,8 @@ class Service:
 
     def login_email(self, value):
         email = email_address(value)
-        if self.allowed_emails is not None and email not in self.allowed_emails:
+        if (not self.public_registration and self.allowed_emails is not None
+                and email not in self.allowed_emails):
             raise ApiError(403, "registration_closed")
         return email
 
@@ -231,7 +233,8 @@ class Service:
                 SELECT a.* FROM accounts a JOIN sessions s ON s.account_id=a.id
                 WHERE s.digest=? AND s.expires>?
             """, (self.digest("session", raw), int(self.clock()))).fetchone()
-        if not row or (self.allowed_emails is not None and row["email"] not in self.allowed_emails):
+        if (not row or (not self.public_registration and self.allowed_emails is not None
+                        and row["email"] not in self.allowed_emails)):
             raise ApiError(401, "authentication_required")
         return dict(row)
 
@@ -431,11 +434,14 @@ def create_from_env():
                         os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"],
                         os.environ["SMTP_FROM"], os.environ.get("SMTP_TLS", "starttls"))
     panel = Panel(os.environ["PANEL_BASE_URL"], os.environ["PANEL_API_TOKEN"])
-    configured_allowlist = [e.strip() for e in os.environ.get("ACCOUNT_TEST_EMAILS", "").split(",") if e.strip()]
+    configured_allowlist = [e.strip() for e in os.environ.get("ACCOUNT_TEST_EMAILS", "").split(",")
+                            if e.strip()]
+    public_registration = os.environ.get("PUBLIC_REGISTRATION", "false").lower() == "true"
     service = Service(Store(os.environ["DB_PATH"]), panel, mailer, os.environ["AUTH_SECRET"],
                       [int(x.strip()) for x in os.environ["INBOUND_IDS"].split(",")],
                       int(os.environ.get("FREE_GIB", "5")),
-                      allowed_emails=configured_allowlist or None)
+                      allowed_emails=configured_allowlist or None,
+                      public_registration=public_registration)
     from payment_runtime import create_payment_runtime
     payment_runtime = create_payment_runtime(service)
     application = create_app(service, trust_local_proxy=True, payment_runtime=payment_runtime)
