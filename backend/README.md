@@ -18,7 +18,7 @@ or verified by this code.
 * `POST /v1/account/provision`: creates the logged-in account's single 3x-ui
   client attached to explicitly allowed inbounds. Idempotent; retry after a 503.
 * `GET /v1/account`: current shared quota/used/remaining bytes after provisioning,
-  backed by panel counters. Initial grant is 10 x 1024^3 bytes (10 GiB).
+  backed by panel counters. New accounts receive 5 x 1024^3 bytes (5 GiB); existing account grants are immutable.
   The initial grant is immutable per account; changing FREE_GIB affects only
   newly verified accounts.
 * `GET /v1/account/configs`: returns only authenticated user's VLESS URLs.
