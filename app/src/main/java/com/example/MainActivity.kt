@@ -406,6 +406,8 @@ private fun AvatarPingRoot(viewModel: MainViewModel, accountViewModel: AccountVi
                                         onRefresh = accountViewModel::refresh,
                                         onLogout = accountViewModel::logout,
                                         onOpenServers = { currentDestination = AppDestination.SERVERS },
+                                        onCreateInvoice = accountViewModel::createInvoice,
+                                        onRefreshInvoice = accountViewModel::refreshInvoice,
                                     )
                                 }
                             }
