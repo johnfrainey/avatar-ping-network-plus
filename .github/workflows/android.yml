@@ -139,5 +139,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/app-release.apk release/corresponding-source.tar.gz \
-            --title "Avatar Ping Free VPN $GITHUB_REF_NAME" --notes "Signed Android release. Corresponding source and build scripts are attached."
+          set -euo pipefail
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --title "Avatar Ping Free VPN $GITHUB_REF_NAME" \
+              --notes "Signed Android release. Corresponding source and build scripts are attached."
+          fi
+          gh release upload "$GITHUB_REF_NAME" \
+            release/app-release.apk release/corresponding-source.tar.gz --clobber
