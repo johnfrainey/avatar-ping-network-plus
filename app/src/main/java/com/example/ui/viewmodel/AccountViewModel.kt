@@ -7,6 +7,7 @@ import com.example.data.local.AccountSessionStore
 import com.example.data.remote.AccountApi
 import com.example.data.remote.AccountApiException
 import com.example.data.remote.AccountSummary
+import com.example.data.remote.PaymentInvoice
 import com.example.data.repository.VpnDataRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ data class AccountUiState(
     val awaitingCode: Boolean = false,
     val summary: AccountSummary? = null,
     val configCount: Int = 0,
+    val invoice: PaymentInvoice? = null,
     val error: String? = null,
 )
 
@@ -92,6 +94,27 @@ class AccountViewModel(
 
     fun refresh() {
         if (token != null) launchAction { refreshInternal() }
+    }
+
+    fun createInvoice(planGib: Int, asset: String) {
+        if (planGib !in setOf(50, 100) || asset !in setOf("TRX", "DOGE")) return
+        if (_state.value.summary?.paymentsEnabled != true) {
+            _state.value = _state.value.copy(error = "payments_disabled")
+            return
+        }
+        launchAction {
+            val current = token ?: throw AccountApiException(401, "authentication_required")
+            val created = api.createInvoice(current, planGib, asset)
+            _state.value = _state.value.copy(invoice = created, error = null)
+        }
+    }
+
+    fun refreshInvoice() {
+        val current = token ?: return
+        val id = _state.value.invoice?.id ?: return
+        launchAction {
+            _state.value = _state.value.copy(invoice = api.invoiceStatus(current, id))
+        }
     }
 
     private suspend fun refreshInternal() {
