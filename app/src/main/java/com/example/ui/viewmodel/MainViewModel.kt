@@ -30,6 +30,7 @@ enum class AppDestination {
     SERVERS,
     SOURCES,
     SETTINGS,
+    PAYMENTS,
 }
 
 data class LocationGroup(
