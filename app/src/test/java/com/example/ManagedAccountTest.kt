@@ -33,7 +33,7 @@ class ManagedAccountTest {
 
     @Test fun quotaAndPaymentAvailabilityComeFromServer() {
         val json = JSONObject().put("email", "user@example.test").put("status", "active")
-            .put("initial_grant_bytes", 10 * gib).put("quota_bytes", 10 * gib)
+            .put("initial_grant_bytes", 5 * gib).put("quota_bytes", 10 * gib)
             .put("used_bytes", 3 * gib).put("remaining_bytes", 7 * gib).put("payments_enabled", true)
         val summary = AccountApi.parseSummary(json)
         assertEquals(7 * gib, summary.remaining ?: -1L)
