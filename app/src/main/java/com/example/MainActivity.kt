@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -65,6 +67,7 @@ import com.example.data.local.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.PaymentScreen
 import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SourcesScreen
@@ -235,6 +238,7 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
             NavItemSpec(AppDestination.SERVERS, strings.navServers, Icons.Rounded.Dns, Icons.Outlined.Dns, "nav_servers"),
             NavItemSpec(AppDestination.SOURCES, strings.navSources, Icons.Rounded.CloudSync, Icons.Outlined.CloudSync, "nav_sources"),
             NavItemSpec(AppDestination.SETTINGS, strings.navSettings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings"),
+            NavItemSpec(AppDestination.PAYMENTS, strings.navPayments, Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_payments"),
         )
     }
 
@@ -362,6 +366,8 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
                                 onDeleteLocalSource = viewModel::deleteLocalSource,
                                 onImportQr = viewModel::importQr,
                             )
+
+                            AppDestination.PAYMENTS -> PaymentScreen()
 
                             AppDestination.SETTINGS -> SettingsScreen(
                                 uiState = uiState,
