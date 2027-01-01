@@ -1,0 +1,96 @@
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from app import Service, Store, create_app
+from payment_ledger import Quote
+from payment_runtime import PaymentRuntime
+from test_account import FakePanel, Mailer
+from test_payment_ledger import fixture_address
+
+
+class Quotes:
+    def __init__(self, now):
+        self.now = now
+    def quote(self, asset):
+        return Quote("0.25", self.now)
+
+class NoopProvider:
+    def candidates(self, destination, start, end):
+        return []
+    def verify(self, txid, destination):
+        return []
+
+class RuntimeApiTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.now = 100_000
+        self.store = Store(str(Path(tmp.name) / "accounts.sqlite"))
+        self.panel, self.mailer = FakePanel(), Mailer()
+        self.email = "preview@example.test"
+        self.service = Service(self.store, self.panel, self.mailer,
+            "runtime-test-secret-123456789012345678901234", [1],
+            clock=lambda: self.now, allowed_emails=[self.email])
+        self.service.request_code(self.email, "192.0.2.1")
+        token = self.service.verify(self.email, self.mailer.sent[self.email], "192.0.2.1")["access_token"]
+        self.auth = "Bearer " + token
+        account = self.service.authenticate(self.auth)
+        self.service.provision(account)
+        self.trx = fixture_address(0x41)
+        self.doge = fixture_address(0x1e)
+        providers = {"TRX": NoopProvider(), "DOGE": NoopProvider()}
+        self.runtime = PaymentRuntime(self.service, email=self.email,
+            destinations={"TRX": self.trx, "DOGE": self.doge},
+            quote_provider=Quotes(self.now), providers=providers,
+            credit_enabled=False, clock=lambda: self.now)
+
+    def call(self, app, method, path, auth=None, payload=None):
+        raw = json.dumps(payload).encode() if payload is not None else b""
+        env = {"REQUEST_METHOD": method, "PATH_INFO": path,
+               "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(raw)),
+               "wsgi.input": io.BytesIO(raw), "HTTP_AUTHORIZATION": auth,
+               "REMOTE_ADDR": "192.0.2.2"}
+        meta = []
+        result = json.loads(b"".join(app(env, lambda status, headers: meta.extend([status, headers]))))
+        self.assertIn(("Cache-Control", "no-store"), meta[1])
+        return int(meta[0].split()[0]), result
+
+    def test_authenticated_invoice_create_and_status(self):
+        app = create_app(self.service, payment_runtime=self.runtime)
+        status, invoice = self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                    {"plan_gib": 50, "asset": "TRX"})
+        self.assertEqual(status, 200)
+        self.assertEqual(invoice["asset"], "TRX")
+        self.assertEqual(invoice["network"], "TRON")
+        self.assertEqual(invoice["amount"], "4.000000")
+        self.assertEqual(invoice["plan_gib"], 50)
+        status, account = self.call(app, "GET", "/v1/account", self.auth)
+        self.assertEqual(status, 200)
+        self.assertTrue(account["payments_enabled"])
+        status, current = self.call(app, "GET", "/v1/payments/invoices/" + invoice["id"], self.auth)
+        self.assertEqual(status, 200)
+        self.assertEqual(current["state"], "awaiting")
+        self.assertEqual(self.call(app, "GET", "/v1/payments/invoices/" + invoice["id"], None)[0], 401)
+
+    def test_invoice_body_is_strict_and_disabled_api_is_absent(self):
+        app = create_app(self.service, payment_runtime=self.runtime)
+        self.assertEqual(self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                   {"plan_gib": 50, "asset": "TRX", "destination": self.trx})[0], 400)
+        disabled = create_app(self.service)
+        self.assertEqual(self.call(disabled, "POST", "/v1/payments/invoices", self.auth,
+                                   {"plan_gib": 50, "asset": "TRX"})[0], 404)
+
+    def test_invoice_creation_is_rate_limited(self):
+        app = create_app(self.service, payment_runtime=self.runtime)
+        for _ in range(3):
+            self.assertEqual(self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                       {"plan_gib": 50, "asset": "TRX"})[0], 200)
+        self.assertEqual(self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                   {"plan_gib": 50, "asset": "TRX"})[0], 429)
+
+
+if __name__ == "__main__":
+    unittest.main()
