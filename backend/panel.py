@@ -50,10 +50,12 @@ class Panel:
         if not isinstance(result, dict):
             raise PanelError("invalid panel response")
         if result.get("success") is not True:
-            # v3.13.5 get() wraps gorm.ErrRecordNotFound in the error message.
+            # v3.13.5 formatMsgEnvelope appends the GORM error in parentheses.
             # Do not interpret authentication, network or arbitrary other errors as missing.
             msg = result.get("msg")
-            if missing_ok and isinstance(msg, str) and msg.lower().strip().endswith("record not found"):
+            if (missing_ok and result.get("obj") is None and isinstance(msg, str)
+                    and (msg.strip().lower() == "record not found"
+                         or msg.strip().lower().endswith(" (record not found)"))):
                 return MISSING
             raise PanelError("panel operation rejected or partially applied")
         return result.get("obj")

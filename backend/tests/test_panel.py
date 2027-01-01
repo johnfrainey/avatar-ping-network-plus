@@ -24,7 +24,11 @@ class Fixture(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         self.calls.append((self.command, self.path, json.loads(body) if body else None))
         if self.path.endswith("/get/missing"):
-            obj = {"success": False, "msg": "Failed: record not found"}
+            obj = {"success": False, "msg": "Obtain (record not found)", "obj": None}
+        elif self.path.endswith("/get/ambiguous"):
+            obj = {"success": False, "msg": "Operation (record not found while checking a permission)", "obj": None}
+        elif self.path.endswith("/get/nonempty"):
+            obj = {"success": False, "msg": "Obtain (record not found)", "obj": {"client": {}}}
         elif self.path.endswith("/get/failure"):
             obj = {"success": False, "msg": "database locked"}
         elif "/links/" in self.path:
@@ -56,8 +60,9 @@ class AdapterTests(unittest.TestCase):
 
     def test_actual_http_wire_contract(self):
         self.assertIsNone(self.panel.lookup("missing"))
-        with self.assertRaises(PanelError):
-            self.panel.lookup("failure")
+        for name in ("failure", "ambiguous", "nonempty"):
+            with self.subTest(name=name), self.assertRaises(PanelError):
+                self.panel.lookup(name)
         account = {"panel_email": "test", "panel_uuid": "test-id", "sub_id": "opaque",
                    "grant_bytes": 10737418240, "inbound_ids": "[1,3]"}
         self.panel.create(account)
