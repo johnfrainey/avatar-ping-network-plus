@@ -182,6 +182,30 @@ class AccountTests(unittest.TestCase):
         self.assertIn(a["panel_uuid"], cfg[1]["configs"][0])
         self.assertEqual(call("POST", "/v1/payments/credit", token_a, {"amount": 100})[0], 404)
 
+    def test_closed_preview_blocks_otp_verify_and_existing_sessions(self):
+        outsider = self.sign_in("outsider@example.test")
+        self.service.request_code("pending@example.test", "192.0.2.1")
+        pending_code = self.mailer.sent["pending@example.test"]
+        self.service = Service(self.store, self.panel, self.mailer,
+                               "test-secret-only-123456789012345678901234", [1, 3, 4],
+                               clock=lambda: self.now, allowed_emails=["A@example.test"])
+        with self.assertRaises(ApiError) as cm:
+            self.service.request_code("blocked@example.test", "192.0.2.1")
+        self.assertEqual(cm.exception.status, 403)
+        self.assertNotIn("blocked@example.test", self.mailer.sent)
+        with self.assertRaises(ApiError) as cm:
+            self.service.verify("pending@example.test", pending_code, "192.0.2.1")
+        self.assertEqual(cm.exception.status, 403)
+        with self.assertRaises(ApiError) as cm:
+            self.service.authenticate(outsider)
+        self.assertEqual(cm.exception.status, 401)
+        allowed = self.service.authenticate(self.sign_in("a@example.test"))
+        self.assertEqual(allowed["grant_bytes"], 10 * GIB)
+        self.service.allowed_emails = frozenset()
+        with self.assertRaises(ApiError) as cm:
+            self.service.request_code("a@example.test", "192.0.2.1")
+        self.assertEqual(cm.exception.status, 403)
+
     def test_session_expiry(self):
         token = self.sign_in()
         self.now += 30 * 86400 + 1

@@ -36,6 +36,20 @@ Inbounds must be VLESS. Ensure the panel advertises the correct public server
 hostnames and transport parameters; locally generated links with loopback hosts
 must not be used in the Android app.
 
+## Closed Android preview
+
+Deployed instances accept account requests only for the comma-separated
+`ACCOUNT_TEST_EMAILS` in the private server environment file (empty or omitted
+means all logins are denied). Both OTP issuance and verification are restricted;
+existing sessions of removed addresses cannot access account routes. Use the
+same verified email as the earlier panel test to retain its existing quota.
+No public-registration switch is provided in this preview.
+
+Set the allowlist before enabling the HTTPS `/v1/` proxy. First test a valid
+but unlisted address (for example `outsider@example.invalid`) locally and
+expect HTTP 403 with `registration_closed`, without email delivery. Verify
+the allowed account on the phone. Do not place test emails in GitHub.
+
 ## Local tests — no network credentials or real email
 ```
 cd backend
