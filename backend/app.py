@@ -120,7 +120,7 @@ class SmtpMailer:
 
 
 class Service:
-    def __init__(self, store, panel, mailer, secret, inbound_ids, free_gib=10, clock=time.time,
+    def __init__(self, store, panel, mailer, secret, inbound_ids, free_gib=5, clock=time.time,
                  allowed_emails=None):
         if len(secret) < 32:
             raise ValueError("AUTH_SECRET must be at least 32 characters of random entropy")
@@ -412,7 +412,7 @@ def create_from_env():
     panel = Panel(os.environ["PANEL_BASE_URL"], os.environ["PANEL_API_TOKEN"])
     service = Service(Store(os.environ["DB_PATH"]), panel, mailer, os.environ["AUTH_SECRET"],
                       [int(x.strip()) for x in os.environ["INBOUND_IDS"].split(",")],
-                      int(os.environ.get("FREE_GIB", "10")),
+                      int(os.environ.get("FREE_GIB", "5")),
                       allowed_emails=[e.strip() for e in os.environ.get("ACCOUNT_TEST_EMAILS", "").split(",")
                                       if e.strip()])
     from payment_runtime import create_payment_runtime
