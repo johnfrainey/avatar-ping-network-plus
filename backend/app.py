@@ -353,6 +353,8 @@ def create_app(service, trust_local_proxy=False, payment_runtime=None):
             elif method == "GET" and path == "/v1/account":
                 result = service.account_status(service.authenticate(auth))
                 result["payments_enabled"] = payment_runtime is not None
+            elif method == "GET" and path == "/v1/account/configs":
+                result = service.configs(service.authenticate(auth))
             elif payment_runtime is not None and method == "POST" and path == "/v1/payments/invoices":
                 account = service.authenticate(auth)
                 if env.get("CONTENT_TYPE", "").split(";")[0] != "application/json":
