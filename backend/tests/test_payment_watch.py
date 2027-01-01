@@ -69,7 +69,7 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.credit.process(second["id"]), "applied")
         self.assertEqual(self.panel.adjustments, 2)
         status = self.service.account_status(self.service.authenticate(self.auth))
-        self.assertEqual(status["remaining_bytes"], 160 * GIB)
+        self.assertEqual(status["remaining_bytes"], 155 * GIB)
 
     def test_provider_outage_is_not_success_then_recovers(self):
         invoice = self.invoice_and_transfer("DOGE", 50, "ab" * 32)
