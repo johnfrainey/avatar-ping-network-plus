@@ -12,6 +12,8 @@ def main():
     runtime = getattr(application, "payment_runtime", None)
     if runtime is None:
         raise SystemExit("payment runtime is disabled or incompletely configured")
+    if not runtime.credit_enabled:
+        raise SystemExit("automatic quota credit is disabled; refusing to start payment worker")
     lock_path = os.environ.get("PAYMENT_WORKER_LOCK", "/var/lib/avatar-ping/payment-worker.lock")
     flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(lock_path, flags, 0o600)
