@@ -17,6 +17,8 @@ jobs:
     timeout-minutes: 180
     env:
       VPN_SOURCES_URL: ${{ github.event_name != 'pull_request' && secrets.VPN_SOURCES_URL || '' }}
+      # Account integration preview only; tagged production releases remain legacy until approved.
+      AVATAR_ACCOUNT_MODE: ${{ github.event_name == 'pull_request' && github.head_ref == 'feature/android-managed-account' && 'true' || 'false' }}
       ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.0.13004108
     steps:
       - uses: actions/checkout@v4

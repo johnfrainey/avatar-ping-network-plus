@@ -29,6 +29,7 @@ enum class AppDestination {
     HOME,
     SERVERS,
     SOURCES,
+    ACCOUNT,
     SETTINGS,
 }
 

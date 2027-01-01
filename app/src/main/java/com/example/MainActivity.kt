@@ -26,6 +26,8 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Home
@@ -65,6 +67,8 @@ import com.example.data.local.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.AccountScreen
+import com.example.ui.viewmodel.AccountViewModel
 import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SourcesScreen
@@ -84,6 +88,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as AvatarPingApp).container
+        val appContext = applicationContext
         setContent {
             AvatarPingTheme {
                 val mainViewModel: MainViewModel = viewModel(
@@ -92,7 +97,24 @@ class MainActivity : ComponentActivity() {
                         vpnCoreEngine = container.vpnCoreEngine,
                     ),
                 )
-                AvatarPingRoot(viewModel = mainViewModel)
+                val accountViewModel: AccountViewModel? = if (Config.ACCOUNT_MODE) viewModel(
+                    factory = AccountViewModel.Factory(
+                        api = container.accountApi,
+                        sessions = container.accountSessions,
+                        repository = container.repository,
+                        stopVpn = {
+                            val status = container.vpnCoreEngine.status.value
+                            if (status is VpnConnectionStatus.Connected || status is VpnConnectionStatus.Connecting) {
+                                runCatching {
+                                    appContext.startService(Intent(appContext, AvatarPingVpnService::class.java).apply {
+                                        action = AvatarPingVpnService.ACTION_STOP
+                                    })
+                                }
+                            }
+                        },
+                    ),
+                ) else null
+                AvatarPingRoot(viewModel = mainViewModel, accountViewModel = accountViewModel)
             }
         }
     }
@@ -107,13 +129,19 @@ private data class NavItemSpec(
 )
 
 @Composable
-private fun AvatarPingRoot(viewModel: MainViewModel) {
+private fun AvatarPingRoot(viewModel: MainViewModel, accountViewModel: AccountViewModel?) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    var currentDestination by rememberSaveable { mutableStateOf(AppDestination.HOME) }
+    val accountState = accountViewModel?.state?.collectAsStateWithLifecycle()?.value
+    var currentDestination by rememberSaveable { mutableStateOf(
+        if (accountViewModel != null) AppDestination.ACCOUNT else AppDestination.HOME
+    ) }
+    LaunchedEffect(currentDestination) {
+        if (currentDestination == AppDestination.ACCOUNT) accountViewModel?.refresh()
+    }
     var pendingServerIdToStart by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val strings = stringsFor(uiState.preferences.language)
@@ -229,11 +257,15 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
         currentDestination = AppDestination.HOME
     }
 
-    val navItems = remember(strings) {
+    val navItems = remember(strings, accountViewModel) {
         listOf(
             NavItemSpec(AppDestination.HOME, strings.navHome, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
             NavItemSpec(AppDestination.SERVERS, strings.navServers, Icons.Rounded.Dns, Icons.Outlined.Dns, "nav_servers"),
             NavItemSpec(AppDestination.SOURCES, strings.navSources, Icons.Rounded.CloudSync, Icons.Outlined.CloudSync, "nav_sources"),
+        ) + (if (accountViewModel != null) listOf(
+            NavItemSpec(AppDestination.ACCOUNT, if (strings.language == AppLanguage.PERSIAN) "حساب" else "Account",
+                Icons.Rounded.Person, Icons.Outlined.Person, "nav_account")
+        ) else emptyList()) + listOf(
             NavItemSpec(AppDestination.SETTINGS, strings.navSettings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings"),
         )
     }
@@ -334,7 +366,7 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
                                 uiState = uiState,
                                 traffic = traffic,
                                 onConnectClick = triggerVpnCheckAndStart,
-                                onUpdateClick = viewModel::syncAll,
+                                onUpdateClick = { viewModel.syncAll(); accountViewModel?.refresh() },
                                 onOpenServers = { currentDestination = AppDestination.SERVERS },
                                 onTestSelectedServer = viewModel::testSingleServer,
                                 )
@@ -354,14 +386,29 @@ private fun AvatarPingRoot(viewModel: MainViewModel) {
 
                             AppDestination.SOURCES -> SourcesScreen(
                                 uiState = uiState,
-                                onRefreshAll = viewModel::syncAll,
+                                onRefreshAll = { viewModel.syncAll(); accountViewModel?.refresh() },
                                 onRefreshSingle = viewModel::refreshSource,
                                 onToggleSource = viewModel::toggleSourceEnabled,
                                 onAddLocalSource = viewModel::addLocalSource,
                                 onClearAddError = viewModel::clearAddSourceError,
                                 onDeleteLocalSource = viewModel::deleteLocalSource,
                                 onImportQr = viewModel::importQr,
+                                onOpenAccount = if (accountViewModel != null) ({ currentDestination = AppDestination.ACCOUNT }) else null,
                             )
+
+                            AppDestination.ACCOUNT -> {
+                                if (accountViewModel != null && accountState != null) {
+                                    AccountScreen(
+                                        state = accountState,
+                                        onRequestCode = accountViewModel::requestCode,
+                                        onVerify = accountViewModel::verify,
+                                        onChangeEmail = accountViewModel::changeEmail,
+                                        onRefresh = accountViewModel::refresh,
+                                        onLogout = accountViewModel::logout,
+                                        onOpenServers = { currentDestination = AppDestination.SERVERS },
+                                    )
+                                }
+                            }
 
                             AppDestination.SETTINGS -> SettingsScreen(
                                 uiState = uiState,

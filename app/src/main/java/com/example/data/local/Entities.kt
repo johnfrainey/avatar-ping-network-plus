@@ -8,6 +8,7 @@ import androidx.room.PrimaryKey
 enum class SourceOrigin {
     REMOTE,
     LOCAL,
+    MANAGED,
 }
 
 enum class VpnProtocol(val schemePrefix: String, val displayLabel: String) {
@@ -39,6 +40,8 @@ data class SubscriptionSourceEntity(
     val lastUpdatedMillis: Long = 0L,
     val lastError: String? = null,
 )
+
+const val MANAGED_SOURCE_URL = "managed-account:avatar"
 
 val SubscriptionSourceEntity.isDirectConfig: Boolean
     get() = origin == SourceOrigin.LOCAL.name && url.startsWith("local-config:")

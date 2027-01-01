@@ -20,7 +20,10 @@ android {
     versionCode = 4
     versionName = "1.1.4"
 
-    val sourcesUrl = System.getenv("VPN_SOURCES_URL").orEmpty()
+    // Explicit preview build; legacy builds keep their existing source behavior.
+    val managed = System.getenv("AVATAR_ACCOUNT_MODE") == "true"
+    buildConfigField("boolean", "ACCOUNT_MODE", managed.toString())
+    val sourcesUrl = if (managed) "" else System.getenv("VPN_SOURCES_URL").orEmpty()
     require(sourcesUrl.isEmpty() || URI(sourcesUrl).scheme == "https") { "HTTPS source required" }
     buildConfigField("String", "SOURCES_URL", "\"" + sourcesUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -56,6 +59,7 @@ android {
       signingConfig = signingConfigs.findByName("release")
     }
     debug {
+      if (System.getenv("AVATAR_ACCOUNT_MODE") == "true") applicationIdSuffix = ".accountpreview"
       signingConfigs.findByName("studioDebug")?.let { signingConfig = it }
     }
   }

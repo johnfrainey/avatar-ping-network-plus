@@ -1,0 +1,78 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.AppDatabase
+import com.example.data.local.MANAGED_SOURCE_URL
+import com.example.data.local.PreferencesRepository
+import com.example.data.local.SourceOrigin
+import com.example.data.local.SubscriptionSourceEntity
+import com.example.data.ping.TcpPingTester
+import com.example.data.remote.AccountApi
+import com.example.data.remote.AccountApiException
+import com.example.data.remote.SubscriptionFetcher
+import com.example.data.repository.AddSourceResult
+import com.example.data.repository.VpnDataRepository
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ManagedAccountTest {
+    private val gib = 1024L * 1024 * 1024
+    private val personal = "vless://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee@example.test:443?type=tcp"
+    private val managed = "vless://11111111-2222-3333-4444-555555555555@example.test:443?type=tcp"
+
+    @Test fun quotaComesFromServerAndPaymentsStayOff() {
+        val json = JSONObject().put("email", "user@example.test").put("status", "active")
+            .put("initial_grant_bytes", 10 * gib).put("quota_bytes", 10 * gib)
+            .put("used_bytes", 3 * gib).put("remaining_bytes", 7 * gib).put("payments_enabled", true)
+        val summary = AccountApi.parseSummary(json)
+        assertEquals(7 * gib, summary.remaining ?: -1L)
+        assertFalse(summary.paymentsEnabled)
+        json.put("remaining_bytes", 8 * gib)
+        assertThrows(AccountApiException::class.java) { AccountApi.parseSummary(json) }
+        json.put("status", "not_provisioned")
+        assertNull(AccountApi.parseSummary(json).remaining)
+    }
+
+    @Test fun managedSourcesRequireValidationAndNeverAlterLocalQr() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.appDao()
+            fun repository() = VpnDataRepository(dao, PreferencesRepository(context),
+                SubscriptionFetcher(), TcpPingTester(), managedMode = true)
+            val repo = repository()
+            val local = repo.importQr(personal) as AddSourceResult.Added
+            val old = dao.insertSource(SubscriptionSourceEntity(
+                name = "Old shared", url = "https://example.test/old", origin = SourceOrigin.REMOTE.name))
+            repo.prepareManagedMode()
+            assertNull(dao.getSourceById(old))
+            assertEquals(1, repo.replaceManagedConfigs(listOf(managed)))
+            val source = requireNotNull(dao.getSourceByUrl(MANAGED_SOURCE_URL))
+            val server = dao.getServersForSource(source.id).single()
+            assertNotNull(repo.getConnectableServer(server.id))
+            assertEquals(2, repo.enabledServersFlow.first().size)
+            // A cold process cannot connect using stale managed credentials.
+            assertNull(repository().getConnectableServer(server.id))
+            repo.disableManagedConfigs()
+            repo.toggleSourceEnabled(source.id, true)
+            assertNull(repo.getConnectableServer(server.id))
+            assertEquals(1, repo.replaceManagedConfigs(listOf(managed)))
+            assertEquals(server.id, dao.getServersForSource(source.id).single().id)
+            repo.clearManagedConfigs()
+            assertNull(dao.getSourceByUrl(MANAGED_SOURCE_URL))
+            val localServer = dao.getServersForSource(local.sourceId).single()
+            assertEquals(personal, localServer.rawUri)
+            assertNotNull(repo.getConnectableServer(localServer.id))
+        } finally { db.close() }
+    }
+}
