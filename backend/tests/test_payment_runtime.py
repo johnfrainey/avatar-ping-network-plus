@@ -1,7 +1,5 @@
 import io
 import json
-import os
-from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -64,9 +62,8 @@ class RuntimeApiTests(unittest.TestCase):
         app = create_app(self.service, payment_runtime=self.runtime)
         self.runtime.create_invoice(self.service.authenticate(self.auth),
                                     {"plan_gib": 50, "asset": "TRX"})
-        with patch.dict(os.environ, {"APP_DEBUG_ERRORS": "true"}):
-            status, invoice = self.call(app, "POST", "/v1/payments/invoices", self.auth,
-                                        {"plan_gib": 50, "asset": "TRX"})
+        status, invoice = self.call(app, "POST", "/v1/payments/invoices", self.auth,
+                                    {"plan_gib": 50, "asset": "TRX"})
         self.assertEqual(status, 200)
         self.assertEqual(invoice["asset"], "TRX")
         self.assertEqual(invoice["network"], "TRON")
