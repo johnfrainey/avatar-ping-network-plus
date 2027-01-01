@@ -75,9 +75,12 @@ class PaymentRuntime:
             return None
         result = self.public_invoice(invoice)
         with self.service.store.connect() as db:
-            journal = db.execute(
+            has_journal = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='payment_credit_journal'"
+            ).fetchone()
+            journal = (db.execute(
                 "SELECT state FROM payment_credit_journal WHERE invoice_id=?",
-                (invoice_id,)).fetchone()
+                (invoice_id,)).fetchone() if has_journal else None)
         if journal and journal["state"] == "applied":
             state = "credited"
         elif journal and journal["state"] == "attempted":
