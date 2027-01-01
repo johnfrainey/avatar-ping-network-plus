@@ -317,7 +317,7 @@ class Service:
         return {"configs": self.panel.links(account)}
 
 
-def create_app(service, trust_local_proxy=False):
+def create_app(service, trust_local_proxy=False, payment_runtime=None):
     def app(env, start_response):
         method, path = env.get("REQUEST_METHOD"), env.get("PATH_INFO")
         auth = env.get("HTTP_AUTHORIZATION")
@@ -351,8 +351,37 @@ def create_app(service, trust_local_proxy=False):
                 result = service.provision(service.authenticate(auth))
             elif method == "GET" and path == "/v1/account":
                 result = service.account_status(service.authenticate(auth))
-            elif method == "GET" and path == "/v1/account/configs":
-                result = service.configs(service.authenticate(auth))
+            elif payment_runtime is not None and method == "POST" and path == "/v1/payments/invoices":
+                account = service.authenticate(auth)
+                if env.get("CONTENT_TYPE", "").split(";")[0] != "application/json":
+                    raise ApiError(415, "json_required")
+                try:
+                    size = int(env.get("CONTENT_LENGTH") or "0")
+                    if not 1 <= size <= 1024:
+                        raise ApiError(413, "invalid_body_size")
+                    body = json.loads(env["wsgi.input"].read(size))
+                    if not isinstance(body, dict) or set(body) != {"plan_gib", "asset"}:
+                        raise ValueError()
+                except (ValueError, UnicodeError):
+                    raise ApiError(400, "invalid_json") from None
+                now = int(service.clock())
+                with service.store.transaction() as db:
+                    allowed = all((
+                        service.rate(db, "invoice:account:" + account["id"], now, 3, 3600),
+                        service.rate(db, "invoice:ip:" + ip, now, 10, 3600),
+                    ))
+                    if not allowed:
+                        raise ApiError(429, "try_later")
+                try:
+                    result = payment_runtime.create_invoice(account, body)
+                except PaymentError:
+                    raise ApiError(400, "invalid_invoice_request") from None
+            elif payment_runtime is not None and method == "GET" and path.startswith("/v1/payments/invoices/"):
+                account = service.authenticate(auth)
+                invoice_id = path.rsplit("/", 1)[-1]
+                result = payment_runtime.invoice_status(account, invoice_id)
+                if result is None:
+                    raise ApiError(404, "not_found")
             else:
                 raise ApiError(404, "not_found")
         except ApiError as exc:
@@ -382,4 +411,6 @@ def create_from_env():
                       int(os.environ.get("FREE_GIB", "10")),
                       allowed_emails=[e.strip() for e in os.environ.get("ACCOUNT_TEST_EMAILS", "").split(",")
                                       if e.strip()])
-    return create_app(service, trust_local_proxy=True)
+    from payment_runtime import create_payment_runtime
+    payment_runtime = create_payment_runtime(service)
+    return create_app(service, trust_local_proxy=True, payment_runtime=payment_runtime)
