@@ -66,10 +66,10 @@ class AccountTests(unittest.TestCase):
         token = self.service.verify(email, self.mailer.sent[email], "192.0.2.1")["access_token"]
         return "Bearer " + token
 
-    def test_shared_ten_gib_grant_and_refresh(self):
+    def test_shared_five_gib_grant_and_refresh(self):
         auth = self.sign_in()
         a = self.service.authenticate(auth)
-        self.assertEqual(a["grant_bytes"], 10 * GIB)
+        self.assertEqual(a["grant_bytes"], 5 * GIB)
         self.assertNotIn("a@example.test", a["panel_email"])
         self.assertEqual(self.panel.creates, 0)
         self.assertEqual(self.service.account_status(a)["status"], "not_provisioned")
