@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.Config
 import com.example.data.local.AppDao
+import com.example.data.local.MANAGED_SOURCE_URL
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppRouting
 import com.example.data.local.DnsSettings
@@ -21,7 +22,8 @@ import com.example.data.remote.FetchResult
 import com.example.data.remote.SubscriptionFetcher
 import com.example.data.remote.UrlValidator
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -49,12 +51,68 @@ class VpnDataRepository(
     private val preferences: PreferencesRepository,
     private val fetcher: SubscriptionFetcher,
     private val pingTester: TcpPingTester,
+    val managedMode: Boolean = false,
 ) {
     private val syncMutex = Mutex()
 
-    val sourcesFlow: Flow<List<SubscriptionSourceEntity>> = dao.observeAllSources()
+    // Never expose cached managed credentials before validation in this process.
+    private val managedReady = MutableStateFlow(false)
+    private fun allowed(source: SubscriptionSourceEntity, ready: Boolean): Boolean =
+        when (source.origin) {
+            SourceOrigin.MANAGED.name -> managedMode && ready
+            SourceOrigin.REMOTE.name -> !managedMode
+            SourceOrigin.LOCAL.name -> true
+            else -> false
+        }
+
+    val sourcesFlow: Flow<List<SubscriptionSourceEntity>> =
+        combine(dao.observeAllSources(), managedReady) { sources, ready -> sources.filter { allowed(it, ready) } }
     val enabledServersFlow: Flow<List<ServerConfigEntity>> =
-        dao.observeEnabledServers().map { servers -> servers.distinctBy { it.fingerprint } }
+        combine(dao.observeEnabledServers(), sourcesFlow) { servers, sources ->
+            val ids = sources.filter { it.enabled }.map { it.id }.toSet()
+            servers.filter { it.sourceId in ids }.distinctBy { it.fingerprint }
+        }
+
+    suspend fun getConnectableServer(id: Long): ServerConfigEntity? {
+        val server = dao.getServerById(id) ?: return null
+        val source = dao.getSourceById(server.sourceId) ?: return null
+        return server.takeIf { source.enabled && allowed(source, managedReady.value) }
+    }
+
+    suspend fun prepareManagedMode() = syncMutex.withLock {
+        check(managedMode)
+        managedReady.value = false
+        dao.getSourcesByOrigin(SourceOrigin.REMOTE.name).forEach { dao.deleteSourceById(it.id) }
+        dao.getSourceByUrl(MANAGED_SOURCE_URL)?.let { dao.setSourceEnabled(it.id, false) }
+    }
+
+    suspend fun disableManagedConfigs() {
+        managedReady.value = false
+        syncMutex.withLock {
+            dao.getSourceByUrl(MANAGED_SOURCE_URL)?.let { dao.setSourceEnabled(it.id, false) }
+        }
+    }
+
+    suspend fun clearManagedConfigs() {
+        managedReady.value = false
+        syncMutex.withLock {
+            dao.getSourcesByOrigin(SourceOrigin.MANAGED.name).forEach { dao.deleteSourceById(it.id) }
+        }
+    }
+
+    suspend fun replaceManagedConfigs(configs: List<String>): Int = syncMutex.withLock {
+        check(managedMode)
+        managedReady.value = false
+        val parsed = configs.map { raw ->
+            require(raw.startsWith("vless://"))
+            requireNotNull(SubscriptionParser.parseSingleLine(raw))
+        }
+        val entities = SubscriptionParser.toEntities(0, parsed)
+        check(entities.size == configs.size)
+        val count = dao.replaceManagedSource(entities, System.currentTimeMillis())
+        managedReady.value = count > 0
+        count
+    }
     val preferencesFlow: Flow<UserPreferences> = preferences.preferencesFlow
 
     /**
@@ -74,7 +132,10 @@ class VpnDataRepository(
         var manifestSuccess = false
         var manifestError: String? = null
 
-        val manifestResult = if (sourcesUrl.isBlank()) null else fetcher.fetchSourcesManifest(sourcesUrl)
+        if (managedMode) {
+            dao.getSourcesByOrigin(SourceOrigin.REMOTE.name).forEach { dao.deleteSourceById(it.id) }
+        }
+        val manifestResult = if (managedMode || sourcesUrl.isBlank()) null else fetcher.fetchSourcesManifest(sourcesUrl)
         when (manifestResult) {
             null -> Unit
             is FetchResult.Failure -> {
@@ -142,11 +203,11 @@ class VpnDataRepository(
         // Disabled sources have their servers excluded via SQL query (and cleared for remote).
         val allSources = dao.getAllSources()
         val remoteCount = allSources.count { it.origin == SourceOrigin.REMOTE.name }
-        val enabledSources = allSources.filter { it.enabled }
+        val enabledSources = allSources.filter { it.enabled && allowed(it, managedReady.value) }
         var totalLoaded = 0
 
         enabledSources.forEach { source ->
-            if (source.isDirectConfig) {
+            if (source.isDirectConfig || source.origin == SourceOrigin.MANAGED.name) {
                 totalLoaded += source.serverCount
                 return@forEach
             }
@@ -217,7 +278,7 @@ class VpnDataRepository(
 
     suspend fun refreshSingleSource(sourceId: Long): Boolean {
         val source = dao.getAllSources().firstOrNull { it.id == sourceId } ?: return false
-        if (!source.enabled) return false
+        if (!source.enabled || !allowed(source, managedReady.value) || source.origin == SourceOrigin.MANAGED.name) return false
         if (source.isDirectConfig) return true
         val previousLatencies = dao.getAllLatencies().associateBy { it.fingerprint }
         val fetch = fetcher.fetchHttpsText(source.url)
@@ -303,6 +364,8 @@ class VpnDataRepository(
     suspend fun setRouting(routing: AppRouting) = preferences.setRouting(routing)
 
     suspend fun toggleSourceEnabled(sourceId: Long, enabled: Boolean) {
+        val source = dao.getSourceById(sourceId) ?: return
+        if (source.origin == SourceOrigin.MANAGED.name || !allowed(source, managedReady.value)) return
         dao.setSourceEnabled(sourceId, enabled)
     }
 

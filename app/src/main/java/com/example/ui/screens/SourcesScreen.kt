@@ -78,6 +78,7 @@ fun SourcesScreen(
     onDeleteLocalSource: (Long) -> Unit,
     onImportQr: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenAccount: (() -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     var showAddDialog by remember { mutableStateOf(false) }
@@ -179,14 +180,33 @@ fun SourcesScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = strings.remoteSourcesSection,
+                            text = if (onOpenAccount != null) {
+                                if (persian) "کانفیگ‌های اختصاصی" else "Account configurations"
+                            } else strings.remoteSourcesSection,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                 }
 
-                if (remoteSources.isEmpty()) {
+                if (onOpenAccount != null) {
+                    item(key = "account_source") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = ObsidianSurface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                val count = uiState.sources.filter { it.origin == SourceOrigin.MANAGED.name }.sumOf { it.serverCount }
+                                Text(if (persian) "کانفیگ‌های فعال حساب: $count" else "Active account configurations: $count")
+                                TextButton(onClick = onOpenAccount) {
+                                    Text(if (persian) "مدیریت حساب" else "Manage account")
+                                }
+                            }
+                        }
+                    }
+                } else if (remoteSources.isEmpty()) {
                     item(key = "remote_empty") {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),

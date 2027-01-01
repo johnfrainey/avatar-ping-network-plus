@@ -22,6 +22,9 @@ interface AppDao {
     @Query("SELECT * FROM subscription_sources WHERE url = :url LIMIT 1")
     suspend fun getSourceByUrl(url: String): SubscriptionSourceEntity?
 
+    @Query("SELECT * FROM subscription_sources WHERE id = :sourceId LIMIT 1")
+    suspend fun getSourceById(sourceId: Long): SubscriptionSourceEntity?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSource(source: SubscriptionSourceEntity): Long
 
@@ -79,6 +82,26 @@ interface AppDao {
 
     @Query("UPDATE server_configs SET latencyMs = :latencyMs, lastPingMillis = :timestamp WHERE id = :serverId")
     suspend fun updateServerLatency(serverId: Long, latencyMs: Int, timestamp: Long)
+
+    @Transaction
+    suspend fun replaceManagedSource(servers: List<ServerConfigEntity>, now: Long): Int {
+        val old = getSourceByUrl(MANAGED_SOURCE_URL)
+        check(old == null || old.origin == SourceOrigin.MANAGED.name)
+        if (servers.isEmpty()) {
+            old?.let { deleteSourceById(it.id) }
+            return 0
+        }
+        val id = old?.id ?: insertSource(SubscriptionSourceEntity(
+            name = "Avatar Ping", url = MANAGED_SOURCE_URL,
+            origin = SourceOrigin.MANAGED.name, enabled = false,
+        ))
+        check(id > 0)
+        val count = replaceServersForSource(id, servers.map { it.copy(sourceId = id) })
+        check(count > 0)
+        updateSourceSyncMeta(id, count, now, null)
+        setSourceEnabled(id, true)
+        return count
+    }
 
     @Transaction
     suspend fun insertDirectConfig(source: SubscriptionSourceEntity, server: ServerConfigEntity): Long {

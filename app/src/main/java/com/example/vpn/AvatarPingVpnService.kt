@@ -81,7 +81,7 @@ class AvatarPingVpnService : VpnService() {
         }
         engine.beginConnection()
         scope.launch {
-            val server = try { container.database.appDao().getServerById(id) } catch (_: Exception) { null }
+            val server = try { container.repository.getConnectableServer(id) } catch (_: Exception) { null }
             val preferences = try { container.preferencesRepository.preferencesFlow.first() } catch (_: Exception) { null }
             val core = preferences?.core
             // Resolve the proxy endpoint using a non-VPN Android Network, before

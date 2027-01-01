@@ -20,6 +20,8 @@ object Config {
     // Set to your HTTPS manifest URL, for example https://example.com/sources.json.
     // An empty value keeps local sources usable without a remote manifest.
     val SOURCES_URL: String = BuildConfig.SOURCES_URL
+    val ACCOUNT_MODE: Boolean = BuildConfig.ACCOUNT_MODE
+    const val ACCOUNT_API_BASE_URL = "https://api.avatar-ping.com"
 
     const val NETWORK_CONNECT_TIMEOUT_SECONDS: Long = 10L
     const val NETWORK_READ_TIMEOUT_SECONDS: Long = 15L
