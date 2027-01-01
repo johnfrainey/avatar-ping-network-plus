@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.SourceOrigin
 import com.example.data.local.SubscriptionSourceEntity
+import com.example.data.remote.AccountSummary
 import com.example.ui.components.SyncErrorBanner
 import com.example.ui.components.formatRelativeTimestamp
 import com.example.ui.i18n.LocalAppStrings
@@ -79,6 +80,7 @@ fun SourcesScreen(
     onImportQr: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenAccount: (() -> Unit)? = null,
+    accountSummary: AccountSummary? = null,
 ) {
     val strings = LocalAppStrings.current
     var showAddDialog by remember { mutableStateOf(false) }
@@ -200,6 +202,32 @@ fun SourcesScreen(
                             Column(modifier = Modifier.padding(16.dp)) {
                                 val count = uiState.sources.filter { it.origin == SourceOrigin.MANAGED.name }.sumOf { it.serverCount }
                                 Text(if (persian) "کانفیگ‌های فعال حساب: $count" else "Active account configurations: $count")
+                                accountSummary?.let { summary ->
+                                    summary.remaining?.let { remaining ->
+                                        Text(
+                                            (if (persian) "حجم باقی‌مانده: " else "Remaining: ") +
+                                                formatQuota(remaining),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    summary.quota?.let { total ->
+                                        Text(
+                                            (if (persian) "حجم کل: " else "Total: ") + formatQuota(total),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                val managedUpdated = uiState.sources.firstOrNull { it.origin == SourceOrigin.MANAGED.name }?.lastUpdatedMillis
+                                if (managedUpdated != null && managedUpdated > 0L) {
+                                    Text(
+                                        (if (persian) "آخرین بروزرسانی: " else "Last updated: ") +
+                                            formatRelativeTimestamp(managedUpdated, strings),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 TextButton(onClick = onOpenAccount) {
                                     Text(if (persian) "مدیریت حساب" else "Manage account")
                                 }
@@ -568,3 +596,7 @@ private fun AddLocalSourceDialog(
         },
     )
 }
+
+
+private fun formatQuota(bytes: Long): String =
+    String.format(java.util.Locale.ROOT, "%.2f GB", bytes.toDouble() / (1024L * 1024L * 1024L))

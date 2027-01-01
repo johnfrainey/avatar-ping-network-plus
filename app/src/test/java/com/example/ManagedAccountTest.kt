@@ -14,9 +14,12 @@ import com.example.data.remote.AccountApiException
 import com.example.data.remote.SubscriptionFetcher
 import com.example.data.repository.AddSourceResult
 import com.example.data.repository.VpnDataRepository
+import com.example.ui.viewmodel.AccountUiState
+import com.example.ui.viewmodel.codeEntry
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,17 +33,68 @@ class ManagedAccountTest {
     private val personal = "vless://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee@example.test:443?type=tcp"
     private val managed = "vless://11111111-2222-3333-4444-555555555555@example.test:443?type=tcp"
 
-    @Test fun quotaComesFromServerAndPaymentsStayOff() {
+    @Test fun receivedCodeEntryWorksWithoutAnAcknowledgmentButDoesNotSignIn() {
+        val initial = AccountUiState(loading = false)
+        val opened = initial.codeEntry(" Tester@Example.Test ")
+        assertTrue(opened.awaitingCode)
+        assertEquals("tester@example.test", opened.email)
+        assertFalse(opened.signedIn)
+        assertNull(opened.summary)
+        assertFalse(opened.loading)
+        val invalid = initial.codeEntry("not-an-email")
+        assertFalse(invalid.awaitingCode)
+        assertEquals("invalid_email", invalid.error)
+        assertEquals(AccountUiState(), AccountUiState().codeEntry("tester@example.test"))
+        val signedIn = initial.copy(signedIn = true)
+        assertEquals(signedIn, signedIn.codeEntry("tester@example.test"))
+    }
+
+    @Test fun quotaAndPaymentAvailabilityComeFromServer() {
         val json = JSONObject().put("email", "user@example.test").put("status", "active")
-            .put("initial_grant_bytes", 10 * gib).put("quota_bytes", 10 * gib)
+            .put("initial_grant_bytes", 5 * gib).put("quota_bytes", 10 * gib)
             .put("used_bytes", 3 * gib).put("remaining_bytes", 7 * gib).put("payments_enabled", true)
         val summary = AccountApi.parseSummary(json)
         assertEquals(7 * gib, summary.remaining ?: -1L)
-        assertFalse(summary.paymentsEnabled)
+        assertTrue(summary.paymentsEnabled)
         json.put("remaining_bytes", 8 * gib)
         assertThrows(AccountApiException::class.java) { AccountApi.parseSummary(json) }
         json.put("status", "not_provisioned")
         assertNull(AccountApi.parseSummary(json).remaining)
+    }
+
+    @Test fun combinedSnapshotValidatesQuotaAndDisallowsInactiveConfigs() {
+        val summary = JSONObject().put("email", "user@example.test").put("status", "active")
+            .put("initial_grant_bytes", 5 * gib).put("quota_bytes", 5 * gib)
+            .put("used_bytes", 0).put("remaining_bytes", 5 * gib).put("payments_enabled", true)
+        val json = JSONObject().put("summary", summary).put("configs", JSONArray().put(managed))
+        val snapshot = AccountApi.parseSnapshot(json)
+        assertEquals(5 * gib, snapshot.summary.remaining ?: -1L)
+        assertEquals(listOf(managed), snapshot.configs)
+        summary.put("status", "disabled")
+        assertThrows(AccountApiException::class.java) { AccountApi.parseSnapshot(json) }
+        json.put("configs", JSONArray())
+        assertTrue(AccountApi.parseSnapshot(json).configs.isEmpty())
+    }
+
+    @Test fun invoiceParserRejectsUntrustedOrMismatchedInvoiceFields() {
+        val valid = JSONObject().put("id", "a".repeat(48)).put("asset", "TRX")
+            .put("network", "TRON").put("destination", "T".repeat(34))
+            .put("amount", "12.345678").put("plan_gib", 50)
+            .put("price_usd", "1.00").put("expires_at", 2000000000L)
+            .put("state", "awaiting")
+        val invoice = AccountApi.parseInvoice(valid)
+        assertEquals("TRX", invoice.asset)
+        assertEquals(50, invoice.planGib)
+        assertEquals("awaiting", invoice.state)
+        valid.put("network", "Dogecoin")
+        assertThrows(AccountApiException::class.java) { AccountApi.parseInvoice(valid) }
+        valid.put("network", "TRON").put("amount", "0.1")
+        assertThrows(AccountApiException::class.java) { AccountApi.parseInvoice(valid) }
+        valid.put("asset", "DOGE").put("network", "Dogecoin")
+            .put("destination", "D".repeat(34)).put("amount", "21.40488502")
+        assertEquals("DOGE", AccountApi.parseInvoice(valid).asset)
+        valid.put("amount", "21.404885")
+        assertThrows(AccountApiException::class.java) { AccountApi.parseInvoice(valid) }
     }
 
     @Test fun managedSourcesRequireValidationAndNeverAlterLocalQr() = runBlocking {

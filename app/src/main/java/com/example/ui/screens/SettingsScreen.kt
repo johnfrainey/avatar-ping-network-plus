@@ -68,6 +68,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
+    val uriHandler = LocalUriHandler.current
 
     Column(
         modifier = modifier
@@ -156,6 +157,42 @@ fun SettingsScreen(
             SettingsCard(icon = Icons.Rounded.AltRoute, title = if (strings.language == AppLanguage.PERSIAN) "مسیریابی برنامه‌ها" else "App routing") {
                 AppRoutingContent(uiState.preferences.routing, onRoutingChange)
             }
+            // App update section
+            SettingsCard(
+                icon = Icons.Rounded.OpenInNew,
+                title = if (strings.language == AppLanguage.PERSIAN) "بروزرسانی برنامه" else "App updates",
+            ) {
+                Text(
+                    text = if (strings.language == AppLanguage.PERSIAN)
+                        "نسخه فعلی ${Config.APP_VERSION_NAME} است. برای دریافت آخرین نسخه، صفحه انتشارها را باز کنید."
+                    else
+                        "Current version is ${Config.APP_VERSION_NAME}. Open releases to get the latest version.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            runCatching {
+                                uriHandler.openUri("https://github.com/johnfrainey/avatar-ping-network-plus/releases/latest")
+                            }
+                        }
+                        .padding(14.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        text = if (strings.language == AppLanguage.PERSIAN) "مشاهده آخرین نسخه" else "View latest release",
+                        color = CyanPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+            }
+
             // Privacy card
             SettingsCard(
                 icon = Icons.Rounded.Security,
@@ -291,27 +328,27 @@ private fun SupportContactRows(persian: Boolean) {
     val contacts = listOf(
         SupportContact(
             if (persian) "ایمیل پشتیبانی" else "Support email",
-            "avatarpings@gmail.com",
+            if (persian) "ارسال پیام به پشتیبانی" else "Message support",
             "mailto:avatarpings@gmail.com",
             "support_email",
         ),
         SupportContact(
             if (persian) "پشتیبانی تلگرام" else "Telegram support",
-            "@avatar_ping",
+            if (persian) "باز کردن گفت‌وگوی پشتیبانی" else "Open support chat",
             "https://t.me/avatar_ping",
             "support_telegram",
         ),
         SupportContact(
             if (persian) "کانال تلگرام" else "Telegram channel",
-            "@avatarping",
+            if (persian) "مشاهده کانال" else "View channel",
             "https://t.me/avatarping",
             "support_channel",
         ),
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         contacts.forEach { contact ->
-            Row(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
@@ -326,30 +363,34 @@ private fun SupportContactRows(persian: Boolean) {
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }
-                    }
-                    .padding(horizontal = 4.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    },
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(12.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Text(
                         text = contact.label,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = contact.display,
-                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                        style = MaterialTheme.typography.bodySmall,
                         color = CyanPrimary,
                     )
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.OpenInNew,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
             }
         }
     }

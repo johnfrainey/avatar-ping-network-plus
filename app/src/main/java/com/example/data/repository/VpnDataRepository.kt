@@ -100,6 +100,10 @@ class VpnDataRepository(
         }
     }
 
+    suspend fun updateManagedSourceLabel(label: String) = syncMutex.withLock {
+        dao.updateSourceNameByUrl(MANAGED_SOURCE_URL, label)
+    }
+
     suspend fun replaceManagedConfigs(configs: List<String>): Int = syncMutex.withLock {
         check(managedMode)
         managedReady.value = false

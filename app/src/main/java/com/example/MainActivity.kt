@@ -64,6 +64,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.AppLanguage
+import com.example.data.remote.AccountSummary
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.HomeScreen
@@ -394,6 +395,7 @@ private fun AvatarPingRoot(viewModel: MainViewModel, accountViewModel: AccountVi
                                 onDeleteLocalSource = viewModel::deleteLocalSource,
                                 onImportQr = viewModel::importQr,
                                 onOpenAccount = if (accountViewModel != null) ({ currentDestination = AppDestination.ACCOUNT }) else null,
+                                accountSummary = accountState?.summary,
                             )
 
                             AppDestination.ACCOUNT -> {
@@ -401,11 +403,14 @@ private fun AvatarPingRoot(viewModel: MainViewModel, accountViewModel: AccountVi
                                     AccountScreen(
                                         state = accountState,
                                         onRequestCode = accountViewModel::requestCode,
+                                        onEnterReceivedCode = accountViewModel::enterReceivedCode,
                                         onVerify = accountViewModel::verify,
                                         onChangeEmail = accountViewModel::changeEmail,
                                         onRefresh = accountViewModel::refresh,
                                         onLogout = accountViewModel::logout,
                                         onOpenServers = { currentDestination = AppDestination.SERVERS },
+                                        onCreateInvoice = accountViewModel::createInvoice,
+                                        onRefreshInvoice = accountViewModel::refreshInvoice,
                                     )
                                 }
                             }
