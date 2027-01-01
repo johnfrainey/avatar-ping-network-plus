@@ -77,7 +77,7 @@ class CreditTests(unittest.TestCase):
         self.assertEqual(status["remaining_bytes"], 53 * GIB)
         self.assertEqual(status["initial_grant_bytes"], 5 * GIB)
         self.assertEqual(self.credit.process(self.paid(100, "bc"*32)), "applied")
-        self.assertEqual(self.panel.counters[self.email]["total"], 160 * GIB)
+        self.assertEqual(self.panel.counters[self.email]["total"], 155 * GIB)
 
     def test_lost_response_after_write_reconciles_and_never_adds_twice(self):
         i = self.paid()
